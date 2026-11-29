@@ -42,21 +42,37 @@ def haversine_miles(lat1: float, lng1: float, lat2: float, lng2: float) -> float
 
 
 class DistanceLookup:
-    """Maps rescue center names to driving distances.
+    """Maps rescue center names to driving distance and travel time.
 
-    File path: <data_dir>/distances.json — JSON dict of centre→miles.
-    Hits the Google Maps Distance Matrix API once per unique center,
-    caching results.
+    File paths are configurable so multiple origins can be cached side by
+    side: <data_dir>/distances.json is the Worcester miles cache, while a
+    second search uses e.g. distances-second.json + durations-second.json.
+
+    Hits the Google Maps Distance Matrix API once per unique center (per
+    origin), caching both miles and minutes from the same response.
     """
 
     _FILE_NAME = "distances.json"
 
-    def __init__(self, data_dir: str, api_key: str = "") -> None:
+    def __init__(
+        self,
+        data_dir: str,
+        api_key: str = "",
+        origin: str = ORIGIN,
+        distance_file: str = "distances.json",
+        duration_file: str | None = None,
+    ) -> None:
         self._data_dir = Path(data_dir)
-        self._data_path = self._data_dir / self._FILE_NAME
+        self._data_path = self._data_dir / distance_file
+        self._duration_path = (
+            self._data_dir / duration_file if duration_file else None
+        )
         self._api_key = api_key
+        self._origin = origin
         self._cache: dict[str, float | None] = {}
+        self._duration_cache: dict[str, float | None] = {}
         self._load()
+        self._load_durations()
 
     def _load(self) -> None:
         """Load cached distances from disk."""
@@ -68,10 +84,30 @@ class DistanceLookup:
             except (json.JSONDecodeError, TypeError):
                 self._cache = {}
 
+    def _load_durations(self) -> None:
+        """Load cached travel times (minutes) from disk, if configured."""
+        if self._duration_path is None or not self._duration_path.exists():
+            return
+        try:
+            loaded = json.loads(self._duration_path.read_text())
+            if isinstance(loaded, dict):
+                self._duration_cache = loaded
+        except (json.JSONDecodeError, TypeError):
+            self._duration_cache = {}
+
     def save(self) -> None:
-        """Persist cache to disk."""
+        """Persist the miles cache to disk."""
         self._data_dir.mkdir(parents=True, exist_ok=True)
         self._data_path.write_text(json.dumps(self._cache, indent=2) + "\n")
+
+    def save_durations(self) -> None:
+        """Persist the travel-time cache to disk, if configured."""
+        if self._duration_path is None:
+            return
+        self._data_dir.mkdir(parents=True, exist_ok=True)
+        self._duration_path.write_text(
+            json.dumps(self._duration_cache, indent=2) + "\n"
+        )
 
     def centers(self) -> list[str]:
         """Return all known center names."""
@@ -88,6 +124,22 @@ class DistanceLookup:
             return self._cache[center]
         return self._lookup(center)
 
+    def get_duration_minutes(self, center: str) -> float | None:
+        """Return driving time in minutes, or None if unknown.
+
+        Miles and minutes come from the same API response. If the centre is
+        already cached for miles but not minutes (e.g. an older cache file),
+        one extra lookup fills in the missing duration.
+        """
+        if not center:
+            return None
+        if center in self._duration_cache:
+            return self._duration_cache[center]
+        if self._duration_path is None or not self._api_key:
+            return None
+        self._lookup(center)
+        return self._duration_cache.get(center)
+
     def _lookup(self, center: str) -> float | None:
         """Call Google Maps Distance Matrix API for one center.
 
@@ -100,7 +152,7 @@ class DistanceLookup:
         import requests
 
         params = {
-            "origins": ORIGIN,
+            "origins": self._origin,
             "destinations": center,
             "units": "imperial",
             "key": self._api_key,
@@ -122,11 +174,19 @@ class DistanceLookup:
                     miles = distance_meters / 1609.344
                     self._cache[center] = miles
                     self.save()
+
+                    duration_seconds = (elem.get("duration") or {}).get("value")
+                    if duration_seconds is not None and self._duration_path:
+                        self._duration_cache[center] = duration_seconds / 60
+                        self.save_durations()
                     return miles
 
             # Center not found or no route — cache the negative result
             self._cache[center] = None
             self.save()
+            if self._duration_path:
+                self._duration_cache[center] = None
+                self.save_durations()
             return None
         except Exception:
             return None
@@ -201,6 +261,35 @@ def evaluate_rescue_centers(
             newly_excluded.append((checker.site_name, location, distance))
 
     return newly_excluded
+
+
+def filter_dogs_by_drive(
+    dogs: list[Dog],
+    distance_lookup: DistanceLookup,
+    max_distance_miles: float | None = None,
+    max_drive_minutes: float | None = None,
+) -> list[Dog]:
+    """Filter dogs by driving distance and/or driving time.
+
+    Dogs whose centre has no known value are included, matching the
+    existing distance-filter behaviour. A dog must satisfy both limits
+    when both are set.
+    """
+    if max_distance_miles is None and max_drive_minutes is None:
+        return dogs
+
+    result: list[Dog] = []
+    for dog in dogs:
+        if max_distance_miles is not None:
+            miles = distance_lookup.get_distance(dog.location)
+            if miles is not None and miles > max_distance_miles:
+                continue
+        if max_drive_minutes is not None:
+            minutes = distance_lookup.get_duration_minutes(dog.location)
+            if minutes is not None and minutes > max_drive_minutes:
+                continue
+        result.append(dog)
+    return result
 
 
 def filter_dogs_by_distance(

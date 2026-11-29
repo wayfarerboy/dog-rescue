@@ -1,4 +1,4 @@
-"""Shared filters for dog results — age, gender, breed, distance.
+"""Shared filters for dog results — age, gender, distance.
 
 Usage:
     from filters import filter_dogs_by_age, filter_dogs_by_gender

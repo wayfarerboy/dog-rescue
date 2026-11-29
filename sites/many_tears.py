@@ -12,16 +12,37 @@ class ManyTearsChecker(SiteChecker):
     site_name = "Many Tears Rescue"
     data_file = "many-tears.txt"
 
-    URL = (
-        "https://www.manytearsrescue.org/adopt/dogs/"
-        "?search=&gender=female&postcode=&distance="
-        "&age_range_group=six_months_and_under&size="
-    )
+    # Age/gender/breed criteria are applied per search profile, so fetch
+    # every dog young enough for any profile (all genders and sizes).
+    URL = "https://www.manytearsrescue.org/adopt/dogs/"
+    AGE_GROUPS = ("six_months_and_under", "seven_months_to_two_years")
 
-    def fetch(self) -> str:
-        resp = requests.get(self.URL, timeout=30)
+    def _fetch_page(self, url: str) -> str:
+        resp = requests.get(url, timeout=30)
         resp.raise_for_status()
         return resp.text
+
+    def fetch(self) -> str:
+        """Fetch all listing pages for the young-dog age groups."""
+        cards: list[str] = []
+        for group in self.AGE_GROUPS:
+            url = f"{self.URL}?age_range_group={group}"
+            html = self._fetch_page(url)
+            soup = BeautifulSoup(html, "html.parser")
+            cards.extend(str(card) for card in soup.select("a.animal-card"))
+
+            pages = [
+                int(a.get_text(strip=True))
+                for a in soup.select(".pagination__numbers a")
+                if a.get_text(strip=True).isdigit()
+            ]
+            for page in range(2, max(pages, default=1) + 1):
+                soup = BeautifulSoup(
+                    self._fetch_page(f"{url}&page={page}"), "html.parser"
+                )
+                cards.extend(str(card) for card in soup.select("a.animal-card"))
+
+        return "<html><body>" + "".join(cards) + "</body></html>"
 
     def parse(self, raw: str) -> list[Dog]:
         soup = BeautifulSoup(raw, "html.parser")

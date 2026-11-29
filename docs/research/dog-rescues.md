@@ -1,6 +1,6 @@
 # UK Dog Rescue Websites for Scraping
 
-Research compiled 2026-07-24. Focus: female dogs, under 1 year (preferably under 6 months), small/medium size.
+Research compiled 2026-07-24. Focus: female dogs, under 1 year (preferably under 6 months), small size only.
 
 ## Summary
 
@@ -132,7 +132,7 @@ Research compiled 2026-07-24. Focus: female dogs, under 1 year (preferably under
 ### Post-scrape filtering strategy
 - Scrape all available dogs from each site
 - Parse age text into months (e.g., "12 Week Old" → 3 months, "1 year 2 months" → 14 months)
-- Filter: gender == Female AND age_months <= 12 AND size in (Small, Medium)
+- Filter: gender == Female AND age_months <= 12 AND size == Small
 - Store in unified format for notification
 
 ---

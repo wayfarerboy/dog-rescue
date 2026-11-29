@@ -1,0 +1,216 @@
+"""Tests for search profiles and per-profile filtering."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from distance_lookup import DistanceLookup, filter_dogs_by_drive
+from searches import (
+    Search,
+    load_cached_urls,
+    load_searches,
+    save_cached_dogs,
+)
+from sites.base import Dog
+
+
+def _dog(**kwargs) -> Dog:
+    defaults = dict(
+        name="Bella",
+        age="6 Months",
+        gender="Female",
+        breed="Labrador Retriever",
+        url="https://example.org/bella",
+        location="Cardiff",
+    )
+    defaults.update(kwargs)
+    return Dog(**defaults)
+
+
+class TestLoadSearches:
+    def test_primary_only(self):
+        searches = load_searches({"EMAIL": "me@example.com"})
+        assert len(searches) == 1
+        search = searches[0]
+        assert search.name == "main"
+        assert search.recipient == "me@example.com"
+        assert search.gender == "Female"
+        assert search.max_age_months == 12
+        assert search.active_only is True
+
+    def test_second_search_from_env(self):
+        searches = load_searches(
+            {
+                "EMAIL": "me@example.com",
+                "MAX_DISTANCE_MILES": "150",
+                "SECOND_EMAIL": "paul@example.com",
+                "SECOND_ORIGIN": "BB11 4RL, UK",
+                "SECOND_MAX_DRIVE_MINUTES": "120",
+                "SECOND_BREED": "labrador, retriever",
+                "SECOND_MAX_AGE_MONTHS": "12",
+                "SECOND_GENDER": "any",
+            }
+        )
+        assert [s.name for s in searches] == ["main", "second"]
+        second = searches[1]
+        assert second.recipient == "paul@example.com"
+        assert second.gender is None
+        assert second.breed_keywords == ("labrador", "retriever")
+        assert second.max_drive_minutes == 120
+        assert second.max_age_months == 12
+        assert second.cache_dir == "second"
+        assert second.distance_file == "distances-second.json"
+        assert second.duration_file == "durations-second.json"
+        assert second.active_only is False
+
+    def test_second_search_requires_email(self):
+        searches = load_searches({"EMAIL": "me@example.com", "SECOND_BREED": "lab"})
+        assert len(searches) == 1
+
+    def test_missing_max_distance_means_no_distance_filter(self):
+        search = load_searches({"EMAIL": "me@example.com"})[0]
+        assert search.max_distance_miles is None
+
+    def test_invalid_max_distance_falls_back_to_default(self):
+        search = load_searches(
+            {"EMAIL": "me@example.com", "MAX_DISTANCE_MILES": "nonsense"}
+        )[0]
+        assert search.max_distance_miles == 120.0
+
+
+class TestSelect:
+    def test_filters_gender(self):
+        search = Search(name="main", recipient="a@b", gender="Female")
+        dogs = [_dog(), _dog(name="Rex", gender="Male")]
+        result, parts = search.select(dogs)
+        assert [d.name for d in result] == ["Bella"]
+        assert parts == ["—1 gender"]
+
+    def test_any_gender_keeps_males(self):
+        search = Search(name="second", recipient="a@b")
+        dogs = [_dog(gender="Male"), _dog(gender="Female")]
+        result, _ = search.select(dogs)
+        assert len(result) == 2
+
+    def test_filters_age(self):
+        search = Search(name="main", recipient="a@b", max_age_months=12)
+        dogs = [_dog(age="6 Months"), _dog(name="Old", age="2 Years")]
+        result, parts = search.select(dogs)
+        assert [d.name for d in result] == ["Bella"]
+        assert parts == ["—1 age"]
+
+    def test_min_age(self):
+        search = Search(
+            name="second", recipient="a@b", min_age_months=3, max_age_months=6
+        )
+        dogs = [
+            _dog(age="2 Months"),
+            _dog(name="Six", age="6 Months"),
+            _dog(name="Eight", age="8 Months"),
+        ]
+        result, _ = search.select(dogs)
+        assert [d.name for d in result] == ["Six"]
+
+    def test_unparseable_age_is_kept(self):
+        search = Search(name="main", recipient="a@b", max_age_months=12)
+        result, _ = search.select([_dog(age="unknown")])
+        assert len(result) == 1
+
+    def test_filters_breed_keywords_case_insensitive(self):
+        search = Search(
+            name="second", recipient="a@b", breed_keywords=("labrador",)
+        )
+        dogs = [
+            _dog(breed="Labrador Retriever"),
+            _dog(name="Cross", breed="Labrador Cross"),
+            _dog(name="Spaniel", breed="Cocker Spaniel"),
+            _dog(name="Blank", breed=""),
+        ]
+        result, parts = search.select(dogs)
+        assert [d.name for d in result] == ["Bella", "Cross"]
+        assert parts == ["—2 breed"]
+
+
+class TestPresentation:
+    def test_label_for_second_search(self):
+        search = Search(
+            name="second",
+            recipient="a@b",
+            origin_label="BB11 4RL",
+            max_drive_minutes=120,
+            max_age_months=12,
+            breed_keywords=("labrador",),
+        )
+        assert search.criteria_label() == (
+            "Labrador · any gender · under 1 year · within 2h of BB11 4RL"
+        )
+
+    def test_cache_path_uses_profile_dir(self):
+        search = Search(name="second", recipient="a@b", cache_dir="second")
+        path = search.cache_path("/tmp/data", "dogs.txt")
+        assert path == Path("/tmp/data/second/dogs.txt")
+
+    def test_cache_path_primary_is_flat(self):
+        search = Search(name="main", recipient="a@b")
+        assert search.cache_path("/tmp/data", "dogs.txt") == Path(
+            "/tmp/data/dogs.txt"
+        )
+
+
+class TestCacheHelpers:
+    def test_round_trip(self, tmp_path: Path):
+        path = tmp_path / "nested" / "dogs.txt"
+        dogs = [_dog(), _dog(name="Rex", url="https://example.org/rex")]
+        save_cached_dogs(path, dogs)
+        assert load_cached_urls(path) == {
+            "https://example.org/bella",
+            "https://example.org/rex",
+        }
+
+    def test_missing_file_is_empty(self, tmp_path: Path):
+        assert load_cached_urls(tmp_path / "nope.txt") == set()
+
+
+class TestFilterByDrive:
+    @staticmethod
+    def _lookup(miles=None, minutes=None) -> DistanceLookup:
+        lookup = DistanceLookup.__new__(DistanceLookup)
+        lookup._cache = miles or {}
+        lookup._duration_cache = minutes or {}
+        lookup._api_key = ""
+        lookup._data_dir = None
+        lookup._duration_path = None
+        return lookup
+
+    def test_excludes_beyond_drive_time(self):
+        lookup = self._lookup(minutes={"Near": 60.0, "Far": 180.0})
+        dogs = [_dog(location="Near"), _dog(name="Far", location="Far")]
+        result = filter_dogs_by_drive(dogs, lookup, max_drive_minutes=120)
+        assert [d.name for d in result] == ["Bella"]
+
+    def test_includes_unknown_drive_time(self):
+        lookup = self._lookup(minutes={})
+        result = filter_dogs_by_drive([_dog()], lookup, max_drive_minutes=120)
+        assert len(result) == 1
+
+    def test_both_limits_must_pass(self):
+        lookup = self._lookup(
+            miles={"Near": 50.0}, minutes={"Near": 180.0}
+        )
+        result = filter_dogs_by_drive(
+            [_dog(location="Near")],
+            lookup,
+            max_distance_miles=100,
+            max_drive_minutes=120,
+        )
+        assert result == []
+
+    def test_near_dog_passes_both(self):
+        lookup = self._lookup(miles={"Near": 50.0}, minutes={"Near": 90.0})
+        result = filter_dogs_by_drive(
+            [_dog(location="Near")],
+            lookup,
+            max_distance_miles=100,
+            max_drive_minutes=120,
+        )
+        assert len(result) == 1

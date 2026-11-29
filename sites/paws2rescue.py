@@ -16,8 +16,6 @@ from .base import Dog, SiteChecker
 # WP REST API taxonomy term IDs
 _SEX_FEMALE = 17
 _SIZE_SMALL = 18
-_SIZE_SMALL_TO_MEDIUM = 30
-_SIZE_MEDIUM = 19
 
 # Title suffixes that indicate a dog is not available
 _STATUS_SUFFIXES_TO_SKIP = frozenset({"Reserved", "Soon Available", "Available Soon"})
@@ -31,7 +29,7 @@ class Paws2RescueChecker(SiteChecker):
     API_URL = (
         "https://paws2rescue.com/wp-json/wp/v2/dog"
         f"?per_page=100&sex={_SEX_FEMALE}"
-        f"&size={_SIZE_SMALL},{_SIZE_SMALL_TO_MEDIUM},{_SIZE_MEDIUM}"
+        f"&size={_SIZE_SMALL}"
         "&_embed=true"
     )
 
@@ -80,7 +78,7 @@ class Paws2RescueChecker(SiteChecker):
         """Fetch, parse, scrape detail pages, filter, and return new dogs.
 
         Post-scrape filtering: female only (already filtered at API),
-        age <= 12 months, small/medium size (already filtered at API).
+        age <= 12 months, small size (already filtered at API).
         """
         dogs = self.get_all()
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3.14
-"""Dog Rescue — check multiple adoption sites for new dogs matching criteria
-(female, under 1 year old) and email notifications.
+"""Dog Rescue — check multiple adoption sites for new dogs matching each
+search profile's criteria (breed, gender, age, drive time) and email the
+new dogs to that profile's recipient.
 
 Usage:  python3 dog_rescue.py
 Cron:   0 8 * * * cd /path/to/dog-rescue && python3 dog_rescue.py
@@ -16,13 +17,16 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from breed_exclusion import BreedExclusionList, filter_dogs_by_breed
-from filters import filter_dogs_by_age, filter_dogs_by_gender
 from distance_lookup import (
-    MAX_DISTANCE_MILES_DEFAULT,
     DistanceLookup,
     evaluate_rescue_centers,
-    filter_dogs_by_distance,
+    filter_dogs_by_drive,
+)
+from searches import (
+    Search,
+    load_cached_urls,
+    load_searches,
+    save_cached_dogs,
 )
 from too_far import TooFarList
 
@@ -40,8 +44,7 @@ _HTML_WRAPPER = """\
       font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
 <div style="max-width:520px;margin:0 auto">
 <h1 style="font-size:22px;font-weight:700;color:#222;margin:0 0 4px 0">{subject}</h1>
-<p style="font-size:13px;color:#888;margin:0 0 24px 0">
-Female &middot; under 1 year &middot; breed-filtered</p>
+<p style="font-size:13px;color:#888;margin:0 0 24px 0">{criteria}</p>
 {content}
 <div style="padding:16px 0 0 0;border-top:1px solid #e0e0e0;font-size:11px;color:#aaa;margin-top:8px">
 Dog Rescue &mdash; automated notification
@@ -66,192 +69,271 @@ def load_env() -> dict[str, str]:
     return env
 
 
+def _send_email(
+    api_key: str,
+    sender: str,
+    recipient: str,
+    subject: str,
+    text_body: str,
+    html_body: str,
+) -> None:
+    """Send one notification email through the SMTP2Go API."""
+    payload = {
+        "api_key": api_key,
+        "to": [recipient],
+        "sender": sender,
+        "subject": subject,
+        "text_body": text_body,
+        "html_body": html_body,
+    }
+    req = urllib.request.Request(
+        "https://api.smtp2go.com/v3/email/send",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        result = json.loads(resp.read().decode("utf-8"))
+    data = result.get("data", {})
+    if data.get("succeeded", 0) < 1:
+        raise RuntimeError(
+            "; ".join(data.get("failures", [])) or "SMTP2Go accepted no recipients"
+        )
+
+
+def _regenerate_html() -> None:
+    """Refresh the permanently-served HTML after new dogs are found."""
+    try:
+        subprocess.run(
+            [sys.executable, str(SCRIPT_DIR / "list_dogs.py"), "--html", "--cached"],
+            cwd=SCRIPT_DIR,
+            timeout=120,
+        )
+        print("Regenerated dogs.html.")
+    except Exception as exc:
+        print(f"Warning: could not regenerate dogs.html: {exc}", file=sys.stderr)
+
+
 def main(dry_run: bool = False) -> None:
     env = load_env()
-    email = env.get("EMAIL", "")
-    subject = env.get("SUBJECT", "New dogs available for adoption")
+    searches = load_searches(env)
 
-    if not email:
+    if not searches:
         print("Error: EMAIL not set in .env", file=sys.stderr)
         sys.exit(1)
 
-    # Distance filtering setup
     api_key = env.get("GOOGLE_MAPS_API_KEY", "")
-    max_distance_str = env.get("MAX_DISTANCE_MILES", "")
-    max_distance: float | None = None
-    if max_distance_str:
-        try:
-            max_distance = float(max_distance_str)
-        except ValueError:
-            max_distance = MAX_DISTANCE_MILES_DEFAULT
-    distance_lookup = DistanceLookup(str(DATA_DIR), api_key=api_key)
-    breed_exclusion = BreedExclusionList(str(DATA_DIR))
+    smtp_key = env.get("SMTP2GO_API_KEY", "")
+    sender = env.get("SMTP2GO_SENDER", "").strip() or searches[0].recipient
+
+    # One distance cache per origin (miles +, for drive-time searches, minutes).
+    lookups: dict[str, DistanceLookup] = {
+        search.name: DistanceLookup(
+            str(DATA_DIR),
+            api_key=api_key,
+            origin=search.origin,
+            distance_file=search.distance_file,
+            duration_file=search.duration_file,
+        )
+        for search in searches
+    }
 
     # Import site checkers from shared registry
-    from sites.base import Dog
-    from sites.registry import get_active_checkers
+    from sites.registry import get_active_checkers, get_checkers
 
     too_far = TooFarList(str(DATA_DIR))
+    primary = searches[0]
 
-    # Evaluate single-location rescues that are too far
-    if max_distance is not None:
+    # Evaluate single-location rescues that are too far for the primary user.
+    if primary.active_only and primary.max_distance_miles is not None:
         newly_excluded = evaluate_rescue_centers(
-            str(DATA_DIR), distance_lookup, max_distance, too_far
+            str(DATA_DIR), lookups[primary.name], primary.max_distance_miles, too_far
         )
         for site_name, location, distance in newly_excluded:
             print(
                 f"Added '{site_name}' to too-far list "
-                f"(single location '{location}' at {distance:.1f} mi > {max_distance} mi)",
+                f"(single location '{location}' at {distance:.1f} mi > "
+                f"{primary.max_distance_miles} mi)",
                 file=sys.stderr,
             )
 
-    # Only check active (non-too-far) rescues
-    checkers = get_active_checkers(str(DATA_DIR))
+    active_sites = (
+        {c.site_name for c in get_active_checkers(str(DATA_DIR))}
+        if primary.active_only
+        else None
+    )
 
-    text_sections: list[str] = []
-    html_sites: list[tuple[str, list[Dog]]] = []
-
+    # Scrape every site once; each search filters the same fetched data.
+    scraped: list[tuple[object, list]] = []
     total_listed = 0
-    total_matched = 0
-
-    for checker in checkers:
+    for checker in get_checkers(str(DATA_DIR)):
         try:
-            previous_urls = checker._load_previous()
-            all_dogs = checker.get_all()
-            listed = len(all_dogs)
-            total_listed += listed
-
-            # Build the filter-removal summary
-            parts: list[str] = []
-            dogs = all_dogs
-
-            if dogs and max_distance is not None:
-                if not getattr(checker, "bypass_distance_filter", False):
-                    before = len(dogs)
-                    dogs = filter_dogs_by_distance(dogs, distance_lookup, max_distance)
-                    removed = before - len(dogs)
-                    if removed:
-                        parts.append(f"—{removed} far")
-
-            if dogs:
-                before = len(dogs)
-                dogs = filter_dogs_by_gender(dogs, keep="Female")
-                removed = before - len(dogs)
-                if removed:
-                    parts.append(f"—{removed} gender")
-
-            if dogs:
-                before = len(dogs)
-                dogs = filter_dogs_by_age(dogs, max_months=12)
-                removed = before - len(dogs)
-                if removed:
-                    parts.append(f"—{removed} age")
-
-            if dogs:
-                before = len(dogs)
-                dogs = filter_dogs_by_breed(dogs, breed_exclusion)
-                removed = before - len(dogs)
-                if removed:
-                    parts.append(f"—{removed} breed")
-
-            matched = dogs
-            matched_count = len(matched)
-            matched_new_list = [d for d in matched if d.url not in previous_urls]
-            matched_cached_count = matched_count - len(matched_new_list)
-            matched_new_count = len(matched_new_list)
-            total_matched += matched_count
-
-            # Save matched dogs to cache (so diff works next run)
-            if matched_new_count or not checker._data_path.exists():
-                checker._save_current(matched)
-
-            filters = " ".join(parts)
-            if filters:
-                filters = " " + filters
-
-            if matched_count:
-                print(f"{checker.site_name}: {listed} listed{filters} → {matched_count} matched "
-                      f"({matched_cached_count} cached, {matched_new_count} new)", file=sys.stderr)
-                if matched_new_count:
-                    section = checker.format_section(
-                        matched_new_list,
-                        checker.site_name,
-                        "Status | Name | Age | Gender | Breed | Location | Link",
-                    )
-                    if section:
-                        text_sections.append(section)
-                    html_sites.append((checker.site_name, matched_new_list))
-            elif parts:
-                print(f"{checker.site_name}: {listed} listed{filters} → 0 matched",
-                      file=sys.stderr)
-            else:
-                print(f"{checker.site_name}: {listed} listed → 0 matched", file=sys.stderr)
-
+            dogs = checker.get_all()
         except Exception as exc:
             print(f"{checker.site_name}: ✗ Error: {exc}", file=sys.stderr)
+            continue
+        scraped.append((checker, dogs))
+        total_listed += len(dogs)
+
+    for search in searches:
+        _run_search(
+            search,
+            searches,
+            scraped,
+            total_listed,
+            lookups[search.name],
+            active_sites,
+            smtp_key,
+            sender,
+            dry_run,
+        )
+
+
+def _run_search(
+    search: Search,
+    searches: list[Search],
+    scraped: list[tuple[object, list]],
+    total_listed: int,
+    distance_lookup: DistanceLookup,
+    active_sites: set[str] | None,
+    smtp_key: str,
+    sender: str,
+    dry_run: bool,
+) -> None:
+    """Filter the shared scrape for one search and email its new dogs."""
+    prefix = "" if len(searches) == 1 else f"[{search.name}] "
+    text_sections: list[str] = []
+    html_sites: list[tuple[str, list]] = []
+    total_matched = 0
+    checked = 0
+    first_checker = scraped[0][0] if scraped else None
+
+    for checker, all_dogs in scraped:
+        if (
+            search.active_only
+            and active_sites is not None
+            and checker.site_name not in active_sites
+        ):
+            continue
+
+        checked += 1
+        listed = len(all_dogs)
+        dogs = all_dogs
+        parts: list[str] = []
+
+        if (
+            dogs
+            and (
+                search.max_distance_miles is not None
+                or search.max_drive_minutes is not None
+            )
+            and not getattr(checker, "bypass_distance_filter", False)
+        ):
+            before = len(dogs)
+            dogs = filter_dogs_by_drive(
+                dogs,
+                distance_lookup,
+                search.max_distance_miles,
+                search.max_drive_minutes,
+            )
+            removed = before - len(dogs)
+            if removed:
+                parts.append(f"—{removed} far")
+
+        dogs, profile_parts = search.select(dogs)
+        parts.extend(profile_parts)
+
+        matched = len(dogs)
+        total_matched += matched
+
+        cache_path = search.cache_path(DATA_DIR, checker.data_file)
+        previous_urls = load_cached_urls(cache_path)
+        new_dogs = [d for d in dogs if d.url not in previous_urls]
+        cached_count = matched - len(new_dogs)
+
+        # Save matched dogs so the next run's diff is against this search.
+        # A dry run must not consume dogs the next real run should report.
+        if (new_dogs or not cache_path.exists()) and not dry_run:
+            save_cached_dogs(cache_path, dogs)
+
+        filters = (" " + " ".join(parts)) if parts else ""
+
+        if matched:
+            print(
+                f"{prefix}{checker.site_name}: {listed} listed{filters} → "
+                f"{matched} matched ({cached_count} cached, {len(new_dogs)} new)",
+                file=sys.stderr,
+            )
+            if new_dogs:
+                section = checker.format_section(
+                    new_dogs,
+                    checker.site_name,
+                    "Status | Name | Age | Gender | Breed | Location | Link",
+                )
+                if section:
+                    text_sections.append(section)
+                    html_sites.append((checker.site_name, new_dogs))
+        elif parts:
+            print(
+                f"{prefix}{checker.site_name}: {listed} listed{filters} → 0 matched",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"{prefix}{checker.site_name}: {listed} listed → 0 matched",
+                file=sys.stderr,
+            )
 
     if not text_sections:
-        print(f"\n{total_listed} listed across {len(checkers)} rescues, "
-              f"{total_matched} matched criteria — none new.",
-              file=sys.stderr)
+        print(
+            f"\n{prefix}{total_listed} listed across {checked} rescues, "
+            f"{total_matched} matched criteria — none new.",
+            file=sys.stderr,
+        )
         return
 
-    print(f"\n{total_matched} dog(s) matched — sending email to {email}...")
+    print(
+        f"\n{prefix}{total_matched} dog(s) matched — "
+        f"sending email to {search.recipient}..."
+    )
 
-    # Plain-text body
     text_body = (
         "New dogs available for adoption:\n"
         "------------------------------------------------------\n\n"
         + "\n".join(text_sections)
     )
 
-    # HTML body (format_section_html is on the base class; any checker
-    # instance works since it only uses site_name + Dog data)
     html_parts: list[str] = []
     for site_name, dogs in html_sites:
-        html_parts.append(checkers[0].format_section_html(dogs, site_name))
+        html_parts.append(first_checker.format_section_html(dogs, site_name))
     html_body = _HTML_WRAPPER.format(
-        subject=subject,
+        subject=search.subject,
+        criteria=search.criteria_label(),
         content="\n".join(html_parts),
     )
 
-    api_key = env.get("SMTP2GO_API_KEY", "")
-    if not api_key:
+    if not smtp_key:
         print("Error: SMTP2GO_API_KEY not set in .env", file=sys.stderr)
         sys.exit(1)
-    sender = env.get("SMTP2GO_SENDER", "").strip() or email
 
     if dry_run:
         print("\n── DRY RUN ──")
-        print(f"To: {email}")
+        print(f"To: {search.recipient}")
         print(f"From: {sender}")
-        print(f"Subject: {subject}")
+        print(f"Subject: {search.subject}")
         print(f"\n{text_body}")
         print(f"\nTotal dogs: {sum(len(dogs) for _, dogs in html_sites)}")
         return
 
-    payload = {
-        "api_key": api_key,
-        "to": [email],
-        "sender": sender,
-        "subject": subject,
-        "text_body": text_body,
-        "html_body": html_body,
-    }
     try:
-        req = urllib.request.Request(
-            "https://api.smtp2go.com/v3/email/send",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
+        _send_email(
+            smtp_key,
+            sender,
+            search.recipient,
+            search.subject,
+            text_body,
+            html_body,
         )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            result = json.loads(resp.read().decode("utf-8"))
-        data = result.get("data", {})
-        if data.get("succeeded", 0) < 1:
-            raise RuntimeError(
-                "; ".join(data.get("failures", [])) or "SMTP2Go accepted no recipients"
-            )
         print("Email sent.")
     except urllib.error.HTTPError as exc:
         detail = ""
@@ -263,17 +345,9 @@ def main(dry_run: bool = False) -> None:
         print(f"Error sending email: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    # Refresh the permanently-served HTML so open pages pick up the new dogs.
-    # serve.py watches dogs.html and auto-reloads connected browsers on change.
-    try:
-        subprocess.run(
-            [sys.executable, str(SCRIPT_DIR / "list_dogs.py"), "--html", "--cached"],
-            cwd=SCRIPT_DIR,
-            timeout=120,
-        )
-        print("Regenerated dogs.html.")
-    except Exception as exc:
-        print(f"Warning: could not regenerate dogs.html: {exc}", file=sys.stderr)
+    # Only the primary user's served page needs refreshing.
+    if search is searches[0]:
+        _regenerate_html()
 
 
 if __name__ == "__main__":

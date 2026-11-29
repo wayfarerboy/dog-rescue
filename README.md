@@ -49,6 +49,11 @@ brew install msmtp      # for sending email
 | `SUBJECT` | Email subject line |
 | `GOOGLE_MAPS_API_KEY` | Google Maps Distance Matrix API key |
 | `MAX_DISTANCE_MILES` | Max driving distance from Worcester (default: 120) |
+| `SECOND_EMAIL` | Optional second recipient — enables a second search |
+| `SECOND_ORIGIN` | Address the second search measures from (default: `BB11 4RL, UK`) |
+| `SECOND_MAX_DRIVE_MINUTES` | Max driving time in minutes for the second search (default: 120) |
+| `SECOND_BREED` | Comma-separated breed keywords, e.g. `labrador` (any gender by default) |
+| `SECOND_MAX_AGE_MONTHS` | Max age for the second search (default: 12) |
 
 ## Usage
 
@@ -69,6 +74,9 @@ uv run python dog_rescue.py
 
 Fetches all sites live, filters by distance, caches results in `data/`,
 and emails new dogs. Dogs from centers beyond `MAX_DISTANCE_MILES` are excluded.
+If `SECOND_EMAIL` is set, a second search runs over the same fetched data with
+its own origin, criteria, cache (`data/<SECOND_CACHE_DIR>/`) and email — so each
+recipient only sees dogs that are new to them.
 
 ### Terminal listing
 

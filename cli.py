@@ -23,7 +23,6 @@ VENV_PYTHON = SCRIPT_DIR / ".venv" / "bin" / "python3"
 CACHE_SUFFIX = ".txt"
 TOO_FAR_PATH = DATA_DIR / "too-far.txt"
 DISTANCES_PATH = DATA_DIR / "distances.json"
-EXCLUDED_BREEDS_PATH = DATA_DIR / "excluded-breeds.txt"
 IGNORED_PATH = DATA_DIR / "ignored.txt"
 
 # ── helpers ────────────────────────────────────────────────────────────
@@ -166,7 +165,7 @@ def _help() -> None:
         "  3 List Dogs ............... terminal table / HTML page of available dogs\n"
         "  4 Manage Ignored ....... mark/unmark/view dogs you've looked at\n"
         "  5 Cache Management ........ rebuild / repair / browse per-site cache files\n"
-        "  6 Distance & Location ..... driving distances, too-far list, breed exclusions\n"
+        "  6 Distance & Location ..... driving distances, too-far list\n"
         "  7 Discover New Rescues .... search for new rescue sites (Places API)\n"
         "  8 Tests & Diagnostics ..... run tests, lint, audit, environment info\n"
         "  0 Exit\n"
@@ -177,7 +176,7 @@ def _help() -> None:
 def _daily_check():
     """Fetch all sites, filter by distance, email new dogs."""
     _header("Daily Check + Email")
-    print("  Fetching all 13 sites, filtering by distance, and emailing...\n")
+    print("  Fetching all sites, filtering per search, and emailing...\n")
     _run("dog_rescue.py")
     _press_any_key()
 
@@ -567,41 +566,6 @@ def _evaluate_rescue_distances():
     _press_any_key()
 
 
-def _view_breed_exclusion():
-    _header("Breed Exclusion List")
-    if not EXCLUDED_BREEDS_PATH.exists():
-        print("  No entries yet.\n")
-    else:
-        breeds = [
-            l.strip() for l in EXCLUDED_BREEDS_PATH.read_text().splitlines() if l.strip()
-        ]
-        if not breeds:
-            print("  No entries.\n")
-        else:
-            for i, breed in enumerate(breeds, 1):
-                print(f"  {i:>2}. {breed}")
-            print(f"\n  {len(breeds)} breed(s) excluded")
-
-    print()
-    action = input("  [a]dd, [r]emove, or [Enter] back: ").strip().lower()
-    if action == "a":
-        breed = input("  Breed to exclude: ").strip()
-        if breed:
-            from breed_exclusion import BreedExclusionList
-            bel = BreedExclusionList(str(DATA_DIR))
-            bel.add(breed)
-            print(f"  Added '{breed}' to breed exclusion list.")
-            _press_any_key()
-    elif action == "r":
-        breed = input("  Breed to remove: ").strip()
-        if breed and EXCLUDED_BREEDS_PATH.exists():
-            from breed_exclusion import BreedExclusionList
-            bel = BreedExclusionList(str(DATA_DIR))
-            bel.remove(breed)
-            print(f"  Removed '{breed}' from breed exclusion list.")
-            _press_any_key()
-
-
 def _distance_menu():
     while True:
         choice = _menu("Distance & Location", [
@@ -609,7 +573,6 @@ def _distance_menu():
             ("2", "View / manage too-far list"),
             ("3", "Look up a location"),
             ("4", "Evaluate rescue centres (auto-detect too-far)"),
-            ("5", "View / manage breed exclusion list"),
             ("0", "Back to main menu"),
         ])
         if choice is None or choice == "0":
@@ -622,8 +585,6 @@ def _distance_menu():
             _lookup_location()
         elif choice == "4":
             _evaluate_rescue_distances()
-        elif choice == "5":
-            _view_breed_exclusion()
 
 
 # ── tests & diagnostics ────────────────────────────────────────────────
@@ -661,6 +622,9 @@ def _env_info() -> None:
     print(f"  Working dir: {SCRIPT_DIR}")
     print(f"  Data dir:    {DATA_DIR}")
     print(f"  Email:       {env.get('EMAIL', '(not set)')}")
+    second = env.get('SECOND_EMAIL', '')
+    if second:
+        print(f"  2nd email:   {second} ({env.get('SECOND_ORIGIN', 'BB11 4RL')})")
     print(f"  API key:     {'✓ set' if env.get('GOOGLE_MAPS_API_KEY') else '✗ not set'}")
     print(f"  Max dist:    {env.get('MAX_DISTANCE_MILES', 'default 120')} mi")
     print()

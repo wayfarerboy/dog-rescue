@@ -1,8 +1,8 @@
 """Dogs Trust site checker — uses the GraphQL API.
 
-Supports optional distance filtering.  Set MAX_DISTANCE_MILES in .env
-to filter results to centres within that straight-line distance of
-Worcester.
+Fetches every dog aged under 12 months nationally (any size, any gender).
+Criteria and distance/drive-time filtering happen per search profile in
+dog_rescue.py, so the same feed serves every recipient.
 """
 
 from __future__ import annotations
@@ -27,16 +27,13 @@ class DogsTrustChecker(SiteChecker):
         page: $page,
         sort: "NEW",
         age: ["Under 6 months", "6 - 12 months"],
-        size: ["Medium", "Small"],
-        gender: ["Female"],
         noReserved: true,
         isUnderdog: false,
         liveWithCats: false,
         liveWithDogs: false,
         liveWithPreschool: false,
         liveWithPrimary: false,
-        liveWithSecondary: false,
-        searchFrom: { latitude: 52.1917, longitude: -2.2206 }
+        liveWithSecondary: false
       }) {
         totalResults
         results {
@@ -119,16 +116,6 @@ class DogsTrustChecker(SiteChecker):
             gender = "Female" if d.get("gender") == "F" else d.get("gender", "")
             age_str = self._compute_age(dob_str)
             photo_url = self._first_image(d)
-
-            # Distance filter via centre coordinates
-            if self._max_distance_miles is not None:
-                location = d.get("location") or {}
-                lat = location.get("latitude")
-                lng = location.get("longitude")
-                if lat is not None and lng is not None:
-                    miles = self._haversine_miles(52.1917, -2.2206, lat, lng)
-                    if miles > self._max_distance_miles:
-                        continue
 
             dogs.append(
                 Dog(

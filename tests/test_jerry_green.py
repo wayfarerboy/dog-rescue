@@ -136,6 +136,29 @@ class TestParse:
         c = JerryGreenChecker(str(tmp_path))
         assert c.parse(html) == []
 
+    def test_medium_breed_filtered(self, tmp_path):
+        html = """
+        <div class="card dog" id="dog-1">
+          <a class="block-link" href="https://www.jerrygreendogs.org.uk/dogs/luna/">
+            <div class="card__body">
+              <h2 class="card__title"><span class="chevron-wrap">Luna</span></h2>
+              <div class="card__excerpt">
+                <ul class="details">
+                  <li class="breed">Spaniel</li>
+                  <li class="age">0 years 5 months</li>
+                  <li class="sex">Female</li>
+                </ul>
+              </div>
+            </div>
+            <div class="card__attributes">
+              <ul class="tick-list"><li>Medium breed</li></ul>
+            </div>
+          </a>
+        </div>
+        """
+        c = JerryGreenChecker(str(tmp_path))
+        assert c.parse(html) == []
+
     def test_multiple_cards_mixed(self, tmp_path):
         html = """
         <div class="card dog" id="dog-1">
@@ -168,7 +191,7 @@ class TestParse:
               </div>
             </div>
             <div class="card__attributes">
-              <ul class="tick-list"><li>Medium breed</li></ul>
+              <ul class="tick-list"><li>Small breed</li></ul>
             </div>
           </a>
         </div>

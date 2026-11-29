@@ -275,3 +275,54 @@ class TestDistanceLookupLive:
             # Verify the API key was passed
             call_args = mock_get.call_args
             assert call_args[1]["params"]["key"] == "real-key"
+
+
+class TestDurationLookup:
+    def test_lookup_stores_duration_and_uses_custom_origin(self, tmp_path: Path):
+        dl = DistanceLookup(
+            str(tmp_path),
+            api_key="test-key",
+            origin="BB11 4RL, UK",
+            distance_file="distances-second.json",
+            duration_file="durations-second.json",
+        )
+        mock_response = {
+            "rows": [
+                {
+                    "elements": [
+                        {
+                            "status": "OK",
+                            "distance": {"value": 80467},
+                            "duration": {"value": 5400},
+                        }
+                    ]
+                }
+            ],
+            "status": "OK",
+        }
+
+        with patch("requests.get") as mock_get:
+            mock_get.return_value.json.return_value = mock_response
+            mock_get.return_value.raise_for_status = lambda: None
+
+            dl._lookup("Leeds")
+
+            assert mock_get.call_args[1]["params"]["origins"] == "BB11 4RL, UK"
+
+        assert (tmp_path / "distances-second.json").exists()
+        assert (tmp_path / "durations-second.json").exists()
+        assert dl.get_duration_minutes("Leeds") == 90.0
+        assert dl.get_distance("Leeds") is not None
+
+    def test_get_duration_uses_cache_without_api(self, tmp_path: Path):
+        dl = DistanceLookup(
+            str(tmp_path), api_key="key", duration_file="durations.json"
+        )
+        dl._duration_cache["Leeds"] = 60.0
+        with patch.object(dl, "_lookup") as mock_lookup:
+            assert dl.get_duration_minutes("Leeds") == 60.0
+            mock_lookup.assert_not_called()
+
+    def test_get_duration_none_without_duration_file(self, tmp_path: Path):
+        dl = DistanceLookup(str(tmp_path), api_key="key")
+        assert dl.get_duration_minutes("Leeds") is None

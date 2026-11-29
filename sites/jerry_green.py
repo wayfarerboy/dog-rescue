@@ -82,7 +82,7 @@ class JerryGreenChecker(SiteChecker):
             age_months = self._parse_age_months(age)
             if age_months > 12:
                 continue
-            if size not in ("Small", "Medium", ""):
+            if size not in ("Small", ""):
                 continue
 
             dogs.append(

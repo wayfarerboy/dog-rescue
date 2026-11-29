@@ -354,3 +354,65 @@ class TestMain:
             assert filtered_dogs[0].location == "Cardiff"
         finally:
             stack.close()
+
+
+class TestSecondSearch:
+    def test_sends_separate_email_to_second_recipient(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setattr("dog_rescue.SCRIPT_DIR", tmp_path)
+        monkeypatch.setattr("dog_rescue.DATA_DIR", tmp_path)
+        (tmp_path / ".env").write_text(
+            "EMAIL=first@example.com\n"
+            "SMTP2GO_API_KEY=api-test\n"
+            "SECOND_EMAIL=paul@example.com\n"
+            "SECOND_ORIGIN=BB11 4RL, UK\n"
+            "SECOND_MAX_DRIVE_MINUTES=120\n"
+            "SECOND_BREED=labrador\n"
+            "SECOND_GENDER=any\n"
+        )
+
+        spaniel = Dog(
+            name="Bella",
+            age="6 Months",
+            gender="Female",
+            breed="Spaniel",
+            url="https://example.org/bella",
+            status="Available",
+            location="Cardiff",
+        )
+        lab = Dog(
+            name="Rex",
+            age="8 Months",
+            gender="Male",
+            breed="Labrador Cross",
+            url="https://example.org/rex",
+            status="Available",
+            location="Leeds",
+        )
+
+        stack = contextlib.ExitStack()
+        TestMain._enter_all_checker_patches(self, stack, return_value=[])
+        stack.enter_context(
+            patch("sites.all_dogs_matter.AllDogsMatterChecker.get_all",
+                  return_value=[spaniel, lab])
+        )
+        stack.enter_context(
+            patch("sites.all_dogs_matter.AllDogsMatterChecker.format_section",
+                  return_value="=== Section ===")
+        )
+        stack.enter_context(
+            patch.object(DistanceLookup, "get_duration_minutes", return_value=60.0)
+        )
+        stack.enter_context(patch("subprocess.run"))
+        mock_urlopen = stack.enter_context(
+            patch("urllib.request.urlopen", return_value=_FakeSMTP2GoResponse())
+        )
+        try:
+            main()
+            recipients = [
+                json.loads(call.args[0].data.decode())["to"][0]
+                for call in mock_urlopen.call_args_list
+            ]
+            assert recipients == ["first@example.com", "paul@example.com"]
+            assert (tmp_path / "second" / "all-dogs-matter.txt").exists()
+        finally:
+            stack.close()

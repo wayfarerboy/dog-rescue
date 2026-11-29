@@ -34,7 +34,7 @@ python3 cli.py           # fallback
 ```
 Dog Rescue CLI
 ├─ 1  Help / How to use
-├─ 2  Daily Check + Email        fetch all sites → filter by distance → email new dogs
+├─ 2  Daily Check + Email        fetch all sites → filter per search → email new dogs
 ├─ 3  List Dogs                  see currently available dogs
 │    ├─ 1  Live fetch → terminal table
 │    ├─ 2  Cached data → terminal table
@@ -47,7 +47,7 @@ Dog Rescue CLI
 │    ├─ 1  Browse & mark (interactive)
 │    └─ 2  View / manage ignored list
 ├─ 5  Cache Management           populate / repair / browse per-site cache files
-├─ 6  Distance & Location        distances, too-far list, breed exclusions
+├─ 6  Distance & Location        distances, too-far list
 ├─ 7  Discover New Rescues       search for new rescue sites (Places API)
 ├─ 8  Tests & Diagnostics        run tests, lint, audit, environment info
 └─ 0  Exit
@@ -55,8 +55,10 @@ Dog Rescue CLI
 
 ## Your daily workflow
 
-1. **Daily Check + Email (2)** — fetches every site, applies filters, and
-   emails you any new dogs. Run this first.
+1. **Daily Check + Email (2)** — fetches every site, applies each search's
+   filters, and emails the new dogs to the matching recipient. If `SECOND_EMAIL`
+   is configured, a second search (its own origin, breed/age/drive-time limits
+   and cache) runs from the same fetch. Run this first.
 2. **List Dogs (3)** — see what's currently available as a terminal table or
    an HTML page you can open in a browser.
 3. **Browse & mark (4 → 1)** — step through the dogs. This is where you tell
@@ -125,7 +127,7 @@ its URL changes, or if you remove it via **Manage Ignored (4 → 2)**.
   raw cache files.
 - **Distance & Location (6)** — view cached driving distances from home,
   maintain the too-far list (centres beyond the maximum distance), look up a
-  single centre, auto-detect too-far rescues, and manage breed exclusions.
+  single centre, and auto-detect too-far rescues.
 - **Discover New Rescues (7)** — search Google Places for new rescue sites.
 - **Tests & Diagnostics (8)** — run the test suite, linting, a cache audit,
   and environment info.
