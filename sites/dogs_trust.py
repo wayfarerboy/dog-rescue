@@ -60,9 +60,8 @@ class DogsTrustChecker(SiteChecker):
     }
     """
 
-    def __init__(self, data_dir: str, max_distance_miles: float | None = None) -> None:
+    def __init__(self, data_dir: str) -> None:
         super().__init__(data_dir)
-        self._max_distance_miles = max_distance_miles
 
     def fetch(self) -> str:
         """Fetch all pages, return combined JSON array string."""
@@ -163,22 +162,6 @@ class DogsTrustChecker(SiteChecker):
             result["photo_url"] = match.group(1)
 
         return result
-
-    @staticmethod
-    def _haversine_miles(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
-        """Compute straight-line distance in miles between two lat/lng points."""
-        import math
-
-        R = 3958.8
-        dlat = math.radians(lat2 - lat1)
-        dlng = math.radians(lng2 - lng1)
-        a = (
-            math.sin(dlat / 2) ** 2
-            + math.cos(math.radians(lat1))
-            * math.cos(math.radians(lat2))
-            * math.sin(dlng / 2) ** 2
-        )
-        return R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
     @staticmethod
     def _compute_age(dob_str: str) -> str:

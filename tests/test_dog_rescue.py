@@ -355,6 +355,56 @@ class TestMain:
         finally:
             stack.close()
 
+    def test_primary_only_skips_too_far_sites(
+        self, tmp_path: Path, monkeypatch
+    ):
+        """Without a second profile, too-far sites are not scraped at all."""
+        monkeypatch.setattr("dog_rescue.SCRIPT_DIR", tmp_path)
+        monkeypatch.setattr("dog_rescue.DATA_DIR", tmp_path)
+        (tmp_path / ".env").write_text("EMAIL=test@example.com\n")
+        (tmp_path / "too-far.txt").write_text("All Dogs Matter\n")
+
+        stack = contextlib.ExitStack()
+        self._enter_all_checker_patches(stack)
+        too_far_get = stack.enter_context(
+            patch(
+                "sites.all_dogs_matter.AllDogsMatterChecker.get_all",
+                return_value=[],
+            )
+        )
+        stack.enter_context(patch("builtins.print"))
+        try:
+            main()
+            too_far_get.assert_not_called()
+        finally:
+            stack.close()
+
+    def test_warns_when_distance_criteria_have_no_api_key(
+        self, tmp_path: Path, monkeypatch
+    ):
+        """A second profile with drive-time limits must not fail silently
+        when the Google API key is missing."""
+        monkeypatch.setattr("dog_rescue.SCRIPT_DIR", tmp_path)
+        monkeypatch.setattr("dog_rescue.DATA_DIR", tmp_path)
+        (tmp_path / ".env").write_text(
+            "EMAIL=first@example.com\n"
+            "SECOND_EMAIL=paul@example.com\n"
+            "SECOND_MAX_DRIVE_MINUTES=120\n"
+        )
+
+        stack = contextlib.ExitStack()
+        self._enter_all_checker_patches(stack)
+        mock_print = stack.enter_context(patch("builtins.print"))
+        try:
+            main()
+            printed = " ".join(
+                str(arg) for call in mock_print.call_args_list for arg in call.args
+            )
+            assert "GOOGLE_MAPS_API_KEY not set" in printed
+            assert "second" in printed
+        finally:
+            stack.close()
+
 
 class TestSecondSearch:
     def test_sends_separate_email_to_second_recipient(self, tmp_path: Path, monkeypatch):

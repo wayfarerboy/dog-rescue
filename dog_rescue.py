@@ -139,10 +139,22 @@ def main(dry_run: bool = False) -> None:
     }
 
     # Import site checkers from shared registry
-    from sites.registry import get_active_checkers, get_checkers
+    from sites.registry import get_checkers
 
     too_far = TooFarList(str(DATA_DIR))
     primary = searches[0]
+
+    for search in searches:
+        needs_lookup = (
+            search.max_distance_miles is not None
+            or search.max_drive_minutes is not None
+        )
+        if needs_lookup and not api_key:
+            print(
+                f"Warning: GOOGLE_MAPS_API_KEY not set — the {search.name} "
+                f"search can only distance-filter centres already cached.",
+                file=sys.stderr,
+            )
 
     # Evaluate single-location rescues that are too far for the primary user.
     if primary.active_only and primary.max_distance_miles is not None:
@@ -157,16 +169,22 @@ def main(dry_run: bool = False) -> None:
                 file=sys.stderr,
             )
 
+    # Only scrape too-far sites when some profile actually wants them.
+    all_checkers = get_checkers(str(DATA_DIR))
     active_sites = (
-        {c.site_name for c in get_active_checkers(str(DATA_DIR))}
+        {c.site_name for c in all_checkers if c.site_name not in too_far}
         if primary.active_only
         else None
     )
+    if any(not s.active_only for s in searches):
+        checkers = all_checkers
+    else:
+        checkers = [c for c in all_checkers if c.site_name not in too_far]
 
     # Scrape every site once; each search filters the same fetched data.
     scraped: list[tuple[object, list]] = []
     total_listed = 0
-    for checker in get_checkers(str(DATA_DIR)):
+    for checker in checkers:
         try:
             dogs = checker.get_all()
         except Exception as exc:

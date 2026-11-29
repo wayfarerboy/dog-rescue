@@ -9,8 +9,6 @@ Use get_active_checkers() to exclude rescues in the too-far list.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from sites.all_dogs_matter import AllDogsMatterChecker
 from sites.amicii import AmiciiChecker
 from sites.base import SiteChecker
@@ -40,29 +38,12 @@ from sites.wild_acre import WildAcreChecker
 from sites.wythall import WythallChecker
 
 
-def _load_max_distance(data_dir: str) -> float | None:
-    """Read MAX_DISTANCE_MILES from .env in the project root."""
-    env_path = Path(data_dir).parent / ".env"
-    if not env_path.exists():
-        return None
-    for line in env_path.read_text().splitlines():
-        line = line.strip()
-        if line.startswith("MAX_DISTANCE_MILES="):
-            value = line.split("=", 1)[1].strip().strip('"').strip("'")
-            try:
-                return float(value)
-            except ValueError:
-                return None
-    return None
-
-
 def get_checkers(data_dir: str) -> list[SiteChecker]:
     """Return the canonical list of configured checker instances.
 
     Args:
         data_dir: Path to the data directory for cache files.
     """
-    max_dist = _load_max_distance(data_dir)
     return [
         AllDogsMatterChecker(data_dir),
         AmiciiChecker(data_dir),
@@ -71,7 +52,7 @@ def get_checkers(data_dir: str) -> list[SiteChecker]:
         BrighterDaysChecker(data_dir),
         CheltenhamChecker(data_dir),
         CotswoldsChecker(data_dir),
-        DogsTrustChecker(data_dir, max_distance_miles=max_dist),
+        DogsTrustChecker(data_dir),
         EastMidlandsDogRescueChecker(data_dir),
         ForestDogRescueChecker(data_dir),
         JerryGreenChecker(data_dir),
