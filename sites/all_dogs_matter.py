@@ -143,10 +143,10 @@ class AllDogsMatterChecker(SiteChecker):
         return 999
 
     def check(self) -> list[Dog]:
-        """Fetch all pages, parse, filter and return new dogs.
+        """Fetch all pages, parse and return new dogs.
 
-        Post-scrape filtering: female only, age <= 12 months.
-        Saves the filtered list for future diffing.
+        No gender/age filtering here — each search profile applies its own
+        criteria. Saves the full list for future diffing.
         """
         raw = self.fetch()
         max_pages = self._get_max_pages(raw)
@@ -156,13 +156,8 @@ class AllDogsMatterChecker(SiteChecker):
             page_raw = self._fetch_page(page)
             all_dogs.extend(self.parse(page_raw))
 
-        # Post-scrape filtering
-        filtered = [
-            d for d in all_dogs
-            if d.gender == "Female" and self._age_months(d.age) <= 12
-        ]
-
-        new = self.diff(filtered)
+        # Post-scrape filtering is per search profile, not per site.
+        new = self.diff(all_dogs)
         if new or not self._data_path.exists():
-            self._save_current(filtered)
+            self._save_current(all_dogs)
         return new

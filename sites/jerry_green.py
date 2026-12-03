@@ -76,12 +76,8 @@ class JerryGreenChecker(SiteChecker):
             link = self._profile_link(card)
             photo_url = self._photo_url(card)
 
-            # Post-scrape filtering
-            if sex != "Female":
-                continue
-            age_months = self._parse_age_months(age)
-            if age_months > 12:
-                continue
+            # Gender/age criteria belong to the search profiles; keep the
+            # legacy size restriction for this site.
             if size not in ("Small", ""):
                 continue
 

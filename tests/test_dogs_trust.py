@@ -84,3 +84,67 @@ class TestParse:
             '{"name":"C","url":"/c"}]'
         )
         assert len(c.parse(raw)) == 3
+
+    def test_parse_breed_falls_back_to_url_slug(self, tmp_path):
+        """Many dogs have null breeds; the URL slug still identifies them."""
+        c = DogsTrustChecker(str(tmp_path))
+        raw = (
+            '[{"name":"Bailey","url":"/rehoming/dogs/retriever-labrador/3668773",'
+            '"breed":null,"frontEndBreedName":null,"gender":"M"}]'
+        )
+        dogs = c.parse(raw)
+        assert dogs[0].breed == "Retriever Labrador"
+
+
+class TestFeedScope:
+    def test_query_covers_ages_up_to_five_years(self):
+        """Profiles may allow up to 5 years, so the feed must supply them."""
+        query = DogsTrustChecker.QUERY
+        for band in (
+            "Under 6 months",
+            "6 - 12 months",
+            "1 - 2 years",
+            "2 - 5 years",
+        ):
+            assert band in query
+
+
+class TestFetchPagination:
+    def test_fetches_every_page_even_when_page_size_differs(self, monkeypatch, tmp_path):
+        """The API returns 15 per page, not PAGE_SIZE; total must drive the loop."""
+        pages = {0: [f"/dogs/{i}" for i in range(15)],
+                 1: [f"/dogs/{i}" for i in range(15, 30)],
+                 2: [f"/dogs/{i}" for i in range(30, 33)]}
+        calls = []
+
+        class FakeResponse:
+            def __init__(self, payload):
+                self._payload = payload
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return self._payload
+
+        def fake_post(url, json=None, headers=None, timeout=None):
+            page = json["variables"]["page"]
+            calls.append(page)
+            results = [
+                {"name": f"Dog {url}", "url": url} for url in pages.get(page, [])
+            ]
+            return FakeResponse({
+                "data": {
+                    "searchFilterDogs": {
+                        "totalResults": 33,
+                        "results": results,
+                    }
+                }
+            })
+
+        monkeypatch.setattr("sites.dogs_trust.requests.post", fake_post)
+        c = DogsTrustChecker(str(tmp_path))
+        dogs = c.parse(c.fetch())
+
+        assert len(dogs) == 33
+        assert calls == [0, 1, 2]

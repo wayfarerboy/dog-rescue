@@ -1,6 +1,6 @@
 """Dogs Trust site checker — uses the GraphQL API.
 
-Fetches every dog aged under 12 months nationally (any size, any gender).
+Fetches every dog aged under 5 years nationally (any size, any gender).
 Criteria and distance/drive-time filtering happen per search profile in
 dog_rescue.py, so the same feed serves every recipient.
 """
@@ -8,6 +8,7 @@ dog_rescue.py, so the same feed serves every recipient.
 from __future__ import annotations
 
 from datetime import date
+import re
 
 import requests
 
@@ -19,14 +20,16 @@ class DogsTrustChecker(SiteChecker):
     data_file = "dogs-trust.txt"
 
     API_URL = "https://www.dogstrust.org.uk/api/df-search/graphql"
-    PAGE_SIZE = 24
 
     QUERY = """
     query Search($page: Int!) {
       searchFilterDogs(where: {
         page: $page,
         sort: "NEW",
-        age: ["Under 6 months", "6 - 12 months"],
+        age: [
+          "Under 6 months", "6 - 12 months",
+          "1 - 2 years", "2 - 5 years"
+        ],
         noReserved: true,
         isUnderdog: false,
         liveWithCats: false,
@@ -90,7 +93,7 @@ class DogsTrustChecker(SiteChecker):
             all_results.extend(results)
 
             page += 1
-            if total <= page * self.PAGE_SIZE:
+            if total <= len(all_results):
                 break
 
         return json.dumps(all_results)
@@ -108,10 +111,16 @@ class DogsTrustChecker(SiteChecker):
         for d in results:
             name = d.get("name", "")
             dob_str = d.get("dob", "")
-            breed = d.get("frontEndBreedName") or d.get("breed", "")
+            url_path = d.get("url", "")
+            url = f"https://www.dogstrust.org.uk{url_path}"
+            breed = (
+                d.get("frontEndBreedName")
+                or d.get("breed")
+                or self._breed_from_url(url_path)
+                or ""
+            )
             centre = d.get("centreName", "")
             status = d.get("status", "")
-            url = f"https://www.dogstrust.org.uk{d.get('url', '')}"
             gender = "Female" if d.get("gender") == "F" else d.get("gender", "")
             age_str = self._compute_age(dob_str)
             photo_url = self._first_image(d)
@@ -130,6 +139,18 @@ class DogsTrustChecker(SiteChecker):
             )
 
         return dogs
+
+    @staticmethod
+    def _breed_from_url(url: str) -> str:
+        """Derive a breed label from the URL slug.
+
+        The API returns null breeds for many dogs, but the URL always
+        carries one: ``/rehoming/dogs/retriever-labrador/3668773``.
+        """
+        m = re.search(r"/dogs/([^/]+)/", url or "")
+        if not m:
+            return ""
+        return m.group(1).replace("-", " ").title()
 
     @staticmethod
     def _first_image(d: dict) -> str:

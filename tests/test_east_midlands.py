@@ -334,9 +334,9 @@ class TestAgeMonths:
 # ── Integration ─────────────────────────────────────────────────────
 
 class TestCheckIntegration:
-    def test_check_filters_reserved(self, monkeypatch):
-        """check() should exclude reserved dogs from results."""
-        c = EastMidlandsDogRescueChecker("data")
+    def test_check_excludes_reserved(self, monkeypatch, tmp_path):
+        """check() excludes reserved dogs but keeps available ones."""
+        c = EastMidlandsDogRescueChecker(str(tmp_path))
 
         def mock_fetch():
             return LISTING_PAGE_1
@@ -351,13 +351,18 @@ class TestCheckIntegration:
 
         dogs = c.check()
         names = {d.name for d in dogs}
-        # Max is reserved → excluded. Bella (2 years old) → excluded (age > 12 months)
-        # Only dogs with age ≤ 12 months and female pass
-        assert "Max" not in names
+        # Max and Ruby are reserved → excluded; Bella is available → kept.
+        assert names == {"Bella"}
+        bella = dogs[0]
+        assert bella.gender == "Female"
+        assert bella.age == "2 years old"
+        assert bella.breed == "French Bulldog"
 
-    def test_check_filters_by_age_and_gender(self, monkeypatch):
-        """Only female dogs ≤ 12 months pass the filter."""
-        c = EastMidlandsDogRescueChecker("data")
+    def test_check_keeps_available_dogs_of_any_age_and_gender(
+        self, monkeypatch, tmp_path
+    ):
+        """Gender/age criteria belong to the search profiles, not the site."""
+        c = EastMidlandsDogRescueChecker(str(tmp_path))
 
         combined = (
             LISTING_PAGE_1
@@ -370,21 +375,20 @@ class TestCheckIntegration:
 
         def mock_fetch_detail(url):
             if "bella" in url:
-                return DETAIL_BELLA  # Female, 2 years → filtered out (too old)
+                return DETAIL_BELLA  # Female, 2 years
             if "max" in url:
-                return DETAIL_MAX    # Male, 3 years → filtered out
+                return DETAIL_MAX    # Male, 3 years
             if "ruby" in url:
-                return DETAIL_GRACIE  # Female, 8 months → PASSES (not Ruby's real detail but good test data)
+                return DETAIL_GRACIE  # Female, 8 months
             return DETAIL_NO_DESC
 
         monkeypatch.setattr(c, "fetch", mock_fetch)
         monkeypatch.setattr(c, "_fetch_detail", mock_fetch_detail)
 
         dogs = c.check()
-        # Only dogs that are female AND ≤ 12 months pass
-        # Bella: female but 2 years → excluded
-        # Max: male → excluded
-        # Ruby: uses Gracie detail → female, 8 months → passes
-        passing_names = {d.name for d in dogs}
-        assert "Bella" not in passing_names
-        assert "Max" not in passing_names
+        names = {d.name for d in dogs}
+        # Reserved dogs are dropped; every available dog is kept.
+        assert names == {"Bella"}
+        bella = dogs[0]
+        assert bella.gender == "Female"
+        assert bella.age == "2 years old"

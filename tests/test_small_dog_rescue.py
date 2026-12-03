@@ -295,8 +295,8 @@ def test_parse_dog_with_status():
 
 # ── integration: check() flow ──────────────────────────────────────
 
-def test_check_filters_female_puppies(monkeypatch, tmp_path):
-    """Only female dogs under 12 months pass the filter."""
+def test_check_keeps_all_dogs(monkeypatch, tmp_path):
+    """Gender/age filtering belongs to the search profiles, not the site."""
     checker = SmallDogRescueChecker(str(tmp_path))
 
     def fake_fetch(self):
@@ -305,9 +305,8 @@ def test_check_filters_female_puppies(monkeypatch, tmp_path):
     monkeypatch.setattr(SmallDogRescueChecker, "fetch", fake_fetch)
 
     new = checker.check()
-    # Bella: Female, 4 years → too old
-    # Max: Male, 5 months → wrong gender
-    assert len(new) == 0
+    # Bella (Female, 4 years) and Max (Male, 5 months) are both kept.
+    assert {d.name for d in new} == {"Bella", "Max"}
 
 
 def test_check_finds_matching_dog(monkeypatch, tmp_path):
@@ -359,19 +358,17 @@ def test_check_no_new_on_second_run(monkeypatch, tmp_path):
 
 
 def test_check_saves_cache_on_first_run(monkeypatch, tmp_path):
-    """First run creates a cache file even if no matching dogs found."""
+    """First run creates a cache file even when the listing is empty."""
     checker = SmallDogRescueChecker(str(tmp_path))
 
-    # All dogs fail the filter
     def fake_fetch(self):
-        return LISTING_TWO_DOGS
+        return "<html><body></body></html>"
 
     monkeypatch.setattr(SmallDogRescueChecker, "fetch", fake_fetch)
 
     checker.check()
     cache_path = tmp_path / "small-dog-rescue.txt"
     assert cache_path.exists()
-    # Should have saved the filtered set (empty)
     assert cache_path.read_text().strip() == ""
 
 

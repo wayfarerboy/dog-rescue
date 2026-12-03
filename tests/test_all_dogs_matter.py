@@ -321,8 +321,8 @@ class TestGetMaxPages:
 
 
 class TestCheckFiltering:
-    def test_filters_by_gender_and_age(self, tmp_path):
-        """check() should only return Female dogs <= 12 months."""
+    def test_check_keeps_all_genders_and_ages(self, tmp_path):
+        """Gender/age filtering belongs to the search profiles, not the site."""
         c = AllDogsMatterChecker(str(tmp_path))
         # Simulate fetch returning page 1, max_pages=1
         with (
@@ -338,18 +338,14 @@ class TestCheckFiltering:
             ]),
         ):
             new = c.check()
-        assert len(new) == 1
-        assert new[0].name == "YoungF"
+        assert {d.name for d in new} == {"YoungF", "OldF", "YoungM"}
 
-    def test_empty_when_no_matches(self, tmp_path):
+    def test_empty_listing_returns_nothing(self, tmp_path):
         c = AllDogsMatterChecker(str(tmp_path))
         with (
             patch.object(c, "_fetch_page", return_value=""),
             patch.object(c, "_get_max_pages", return_value=1),
-            patch.object(c, "parse", return_value=[
-                Dog(name="OldM", age="3 years", gender="Male",
-                    breed="X", url="https://x.com/om", location="L"),
-            ]),
+            patch.object(c, "parse", return_value=[]),
         ):
             new = c.check()
         assert new == []

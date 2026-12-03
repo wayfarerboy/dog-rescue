@@ -228,3 +228,25 @@ class TestAllFieldsFilled:
             "/media/dog.jpg.450x450.jpg"
         )
         assert d.url == "https://www.manytearsrescue.org/dogs/complete"
+
+
+class TestFetch:
+    def test_fetches_every_relevant_age_group(self, tmp_path):
+        """Feeds must cover the widest profile: puppies up to 5 years."""
+        c = ManyTearsChecker(str(tmp_path))
+        requested: list[str] = []
+
+        def fake_fetch_page(url: str) -> str:
+            requested.append(url)
+            return "<html></html>"
+
+        with patch.object(c, "_fetch_page", side_effect=fake_fetch_page):
+            c.fetch()
+
+        for group in (
+            "six_months_and_under",
+            "seven_months_to_two_years",
+            "three_years_to_seven_years",
+        ):
+            assert any(f"age_range_group={group}" in url for url in requested)
+        assert all("eight_years_and_over" not in url for url in requested)

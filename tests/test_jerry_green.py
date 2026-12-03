@@ -67,7 +67,7 @@ class TestParse:
         assert d.url == "https://www.jerrygreendogs.org.uk/dogs/luna/"
         assert d.photo_url == "https://example.org/luna.jpg"
 
-    def test_male_filtered_out(self, tmp_path):
+    def test_male_kept(self, tmp_path):
         html = """
         <div class="card dog" id="dog-1">
           <a class="block-link" href="https://www.jerrygreendogs.org.uk/dogs/rex/">
@@ -88,9 +88,10 @@ class TestParse:
         </div>
         """
         c = JerryGreenChecker(str(tmp_path))
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [d.name for d in dogs] == ["Rex"]
 
-    def test_over_12_months_filtered(self, tmp_path):
+    def test_over_12_months_kept(self, tmp_path):
         html = """
         <div class="card dog" id="dog-1">
           <a class="block-link" href="https://www.jerrygreendogs.org.uk/dogs/bella/">
@@ -111,7 +112,9 @@ class TestParse:
         </div>
         """
         c = JerryGreenChecker(str(tmp_path))
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [d.name for d in dogs] == ["Bella"]
+        assert dogs[0].age == "1 years 2 months"
 
     def test_large_breed_filtered(self, tmp_path):
         html = """
@@ -198,8 +201,7 @@ class TestParse:
         """
         c = JerryGreenChecker(str(tmp_path))
         dogs = c.parse(html)
-        assert len(dogs) == 1
-        assert dogs[0].name == "Luna"
+        assert {d.name for d in dogs} == {"Rex", "Luna"}
 
     def test_reserved_status(self, tmp_path):
         html = """

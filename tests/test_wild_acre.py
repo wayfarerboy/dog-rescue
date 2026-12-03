@@ -381,8 +381,8 @@ class TestMonthsSince:
 # ── Integration ─────────────────────────────────────────────────────
 
 class TestCheckIntegration:
-    def test_check_filters_by_age_and_gender(self, monkeypatch, tmp_path):
-        """Only female dogs ≤ 12 months pass the filter."""
+    def test_check_keeps_all_genders_and_ages(self, monkeypatch, tmp_path):
+        """Gender/age filtering belongs to the search profiles."""
         c = WildAcreChecker(str(tmp_path))
 
         def mock_fetch():
@@ -393,10 +393,8 @@ class TestCheckIntegration:
         dogs = c.check()
         names = {d.name for d in dogs}
 
-        # Max: Male → excluded
-        assert "Max" not in names
-        # Daisy: 6 months old, Female → passes
-        assert "Daisy" in names
+        # Max (Male) and Daisy (female puppy) are both kept.
+        assert {"Max", "Daisy"} <= names
 
     def test_check_respects_cache(self, monkeypatch, tmp_path):
         """Second run with no changes returns empty list."""
@@ -409,10 +407,8 @@ class TestCheckIntegration:
         monkeypatch.setattr(c, "fetch", mock_fetch)
 
         # First run
-        dogs1 = c.check()
-        # Zak: Male → excluded. Luna: DOB March 2025, Female → ~1yr 4mo (too old)
-        # So first run may or may not match depending on current date
-        # Just verify first run populates cache
+        c.check()
+        # Every available dog is cached; profile filtering happens later.
         assert c._data_path.exists()
 
         # Second run — no changes, should return empty

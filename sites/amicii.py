@@ -133,9 +133,10 @@ class AmiciiChecker(SiteChecker):
         return dogs
 
     def check(self) -> list[Dog]:
-        """Fetch, parse, filter, and return new dogs.
+        """Fetch, parse and return new dogs.
 
-        Filters: female only, age ≤ 12 months.
+        Reserved dogs are excluded; gender/age criteria belong to the
+        search profiles.
         """
         raw = self.fetch()
         all_dogs = self.parse(raw)
@@ -143,15 +144,10 @@ class AmiciiChecker(SiteChecker):
         # Exclude reserved
         available = [d for d in all_dogs if d.status != "Reserved"]
 
-        # Post-parse filtering: female, ≤ 12 months
-        filtered = [
-            d for d in available
-            if d.gender == "Female" and _age_months_from_str(d.age) <= 12
-        ]
-
-        new = self.diff(filtered)
+        # Post-parse filtering is per search profile, not per site.
+        new = self.diff(available)
         if new or not self._data_path.exists():
-            self._save_current(filtered)
+            self._save_current(available)
         return new
 
     # ── helpers ────────────────────────────────────────────────────

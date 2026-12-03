@@ -197,9 +197,9 @@ class SiteChecker(ABC):
         )
 
 
-def _esc(text: str) -> str:
-    """Escape HTML entities in a string."""
-    return (text.replace("&", "&amp;").replace("<", "&lt;")
+def _esc(text: str | None) -> str:
+    """Escape HTML entities in a string. None is treated as empty."""
+    return ((text or "").replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace('"', "&quot;"))
 
 

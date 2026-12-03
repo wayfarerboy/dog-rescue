@@ -138,14 +138,15 @@ class TestParseListing:
         c._fetch_detail = lambda url: self._detail_html("Terrier", "5 months", "Male")
         assert c.parse(html) == []
 
-    def test_male_filtered_out(self, tmp_path):
+    def test_male_kept(self, tmp_path):
         html = self._make_card(
             "Rex", "New arrival",
             "https://rspca-brighton.org.uk/project/rex/",
         )
         c = RSPCABrightonChecker(str(tmp_path))
         c._fetch_detail = lambda url: self._detail_html("Labrador", "4 months", "Male")
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [d.name for d in dogs] == ["Rex"]
 
     def test_spayed_female_included(self, tmp_path):
         html = self._make_card(
@@ -165,16 +166,18 @@ class TestParseListing:
         )
         c = RSPCABrightonChecker(str(tmp_path))
         c._fetch_detail = lambda url: self._detail_html("Staffie", "1 year", "Make")
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [(d.name, d.gender) for d in dogs] == [("Loon", "Male")]
 
-    def test_over_12_months_filtered(self, tmp_path):
+    def test_over_12_months_kept(self, tmp_path):
         html = self._make_card(
             "Bella", "New arrival",
             "https://rspca-brighton.org.uk/project/bella/",
         )
         c = RSPCABrightonChecker(str(tmp_path))
         c._fetch_detail = lambda url: self._detail_html("Spaniel", "2 years", "Female")
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [d.name for d in dogs] == ["Bella"]
 
     def test_exactly_12_months_included(self, tmp_path):
         html = self._make_card(
@@ -187,8 +190,8 @@ class TestParseListing:
         assert len(dogs) == 1
         assert dogs[0].age == "1 year approx."
 
-    def test_age_range_lower_bound_over_12_filtered(self, tmp_path):
-        """'18 months - 2 years approx.' lower bound is 18 months - filtered out."""
+    def test_age_range_lower_bound_kept(self, tmp_path):
+        """'18 months - 2 years approx.' is kept; profiles decide age."""
         html = self._make_card(
             "Lark", "",
             "https://rspca-brighton.org.uk/project/lark/",
@@ -197,7 +200,8 @@ class TestParseListing:
         c._fetch_detail = lambda url: self._detail_html(
             "Husky cross", "18 months \u2013 2 years approx.", "Female",
         )
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [d.name for d in dogs] == ["Lark"]
 
     def test_detail_fetch_failure_skipped(self, tmp_path):
         html = self._make_card(
@@ -234,8 +238,8 @@ class TestParseListing:
 
         c._fetch_detail = _fake_detail
         dogs = c.parse(html)
-        assert len(dogs) == 1
-        assert dogs[0].name == "Luna"
+        # Rex and Luna are available; Bella (reserved) and Spot (closed) drop.
+        assert {d.name for d in dogs} == {"Rex", "Luna"}
 
     def test_breed_missing_on_detail(self, tmp_path):
         html = self._make_card(

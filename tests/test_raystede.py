@@ -77,7 +77,7 @@ class TestParse:
         assert d.photo_url == "https://www.raystede.org/anilog-images/50001.jpg"
         assert d.location == "Ringmer, East Sussex"
 
-    def test_male_filtered_out(self, tmp_path):
+    def test_male_kept(self, tmp_path):
         raw = json.dumps(
             {
                 "status": "success",
@@ -99,10 +99,11 @@ class TestParse:
             }
         )
         c = RaystedeChecker(str(tmp_path))
-        assert c.parse(raw) == []
+        dogs = c.parse(raw)
+        assert [d.name for d in dogs] == ["Rex"]
 
-    def test_over_12_months_filtered_out(self, tmp_path):
-        """Female but 3 years old — should be filtered out (>12 months)."""
+    def test_over_12_months_kept(self, tmp_path):
+        """Age criteria belong to the search profiles, so 3 years is kept."""
         raw = json.dumps(
             {
                 "status": "success",
@@ -124,7 +125,9 @@ class TestParse:
             }
         )
         c = RaystedeChecker(str(tmp_path))
-        assert c.parse(raw) == []
+        dogs = c.parse(raw)
+        assert [d.name for d in dogs] == ["Bella"]
+        assert dogs[0].age == "3 years"
 
     def test_home_found_excluded(self, tmp_path):
         """Dog marked as 'Home Found' (reserved=1) should be excluded."""
@@ -204,8 +207,8 @@ class TestParse:
         dogs = c.parse(raw)
         assert len(dogs) == 1
 
-    def test_1_year_1_month_filtered_out(self, tmp_path):
-        """Female at 13 months — should be filtered out."""
+    def test_1_year_1_month_kept(self, tmp_path):
+        """13 months is kept; the profile's own age limit decides."""
         raw = json.dumps(
             {
                 "status": "success",
@@ -227,7 +230,8 @@ class TestParse:
             }
         )
         c = RaystedeChecker(str(tmp_path))
-        assert c.parse(raw) == []
+        dogs = c.parse(raw)
+        assert [d.name for d in dogs] == ["OldPup"]
 
     def test_non_dog_species_filtered_out(self, tmp_path):
         """Cats and other species should be ignored."""
@@ -269,7 +273,7 @@ class TestParse:
         assert dogs[0].name == "Fido"
 
     def test_multiple_dogs_mixed(self, tmp_path):
-        """Multiple dogs — only the female under 12 months should pass."""
+        """All available dogs pass; only the reserved one is dropped."""
         raw = json.dumps(
             {
                 "status": "success",
@@ -328,8 +332,7 @@ class TestParse:
         )
         c = RaystedeChecker(str(tmp_path))
         dogs = c.parse(raw)
-        assert len(dogs) == 1
-        assert dogs[0].name == "Luna"
+        assert {d.name for d in dogs} == {"Rex", "Luna", "Bella"}
 
     def test_missing_optional_fields(self, tmp_path):
         """Dog with missing image still works."""
@@ -393,8 +396,8 @@ class TestParse:
         assert dogs[0].name == "Bonnie & Clyde"
         assert dogs[0].gender == "Male & Female"
 
-    def test_pair_dog_filtered_by_age(self, tmp_path):
-        """Bonded pair over 12 months — filtered out."""
+    def test_pair_dog_kept_by_age(self, tmp_path):
+        """Bonded pair over 12 months is kept; profiles decide age."""
         raw = json.dumps(
             {
                 "status": "success",
@@ -417,7 +420,7 @@ class TestParse:
         )
         c = RaystedeChecker(str(tmp_path))
         dogs = c.parse(raw)
-        assert dogs == []
+        assert [d.name for d in dogs] == ["Old Pair"]
 
 
 class TestLocation:
@@ -583,6 +586,5 @@ class TestIntegration:
         )
         c = RaystedeChecker(str(tmp_path))
         dogs = c.parse(raw)
-        # All dogs are female but >12 months, so filtered out
-        # Cat is filtered out
-        assert dogs == []
+        # Cat filtered out; both dogs kept regardless of age
+        assert {d.name for d in dogs} == {"Roo", "Pepper"}

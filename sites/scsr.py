@@ -1,7 +1,5 @@
 """Second Chance Spaniel Rescue site checker."""
 
-import re
-
 import requests
 from bs4 import BeautifulSoup
 
@@ -37,11 +35,7 @@ class SCSRChecker(SiteChecker):
             if status and status != "Available":
                 continue
 
-            # Filter: female + month-based age only (under 1 year)
-            if gender != "Female":
-                continue
-            if not re.search(r"[Mm]onth", age):
-                continue
+            # Gender/age criteria are applied per search profile.
 
             dogs.append(
                 Dog(

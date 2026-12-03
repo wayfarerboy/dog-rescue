@@ -42,12 +42,7 @@ class SpanielAidChecker(SiteChecker):
             location = dynamic_divs[2].get_text(strip=True)
             gender = dynamic_divs[3].get_text(strip=True)
 
-            # Post-scrape filtering: female + age <= 12 months
-            if gender != "Female":
-                continue
-            age_months = self._parse_age_months(age)
-            if age_months > 12:
-                continue
+            # Gender/age criteria are applied per search profile.
 
             # Name and status from heading
             heading_text = self._text(content, "h4.dynamic")

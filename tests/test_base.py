@@ -129,3 +129,11 @@ class TestSiteChecker:
     def test_format_section_empty(self, tmp_path: Path):
         c = FakeChecker(str(tmp_path))
         assert c.format_section([], "X", "C") == ""
+
+    def test_format_section_html_handles_none_and_empty(self, tmp_path: Path):
+        c = FakeChecker(str(tmp_path))
+        dog = Dog(name="Bella", age="", gender="", breed=None, url="u")
+        html = c.format_section_html([dog], "Test Site")
+        assert "Bella" in html
+        assert "None" not in html
+        assert "&mdash;" in html

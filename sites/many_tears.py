@@ -14,8 +14,13 @@ class ManyTearsChecker(SiteChecker):
 
     # Age/gender/breed criteria are applied per search profile, so fetch
     # every dog young enough for any profile (all genders and sizes).
+    # 3-7 years is included because the widest profile allows up to 5.
     URL = "https://www.manytearsrescue.org/adopt/dogs/"
-    AGE_GROUPS = ("six_months_and_under", "seven_months_to_two_years")
+    AGE_GROUPS = (
+        "six_months_and_under",
+        "seven_months_to_two_years",
+        "three_years_to_seven_years",
+    )
 
     def _fetch_page(self, url: str) -> str:
         resp = requests.get(url, timeout=30)
@@ -23,7 +28,7 @@ class ManyTearsChecker(SiteChecker):
         return resp.text
 
     def fetch(self) -> str:
-        """Fetch all listing pages for the young-dog age groups."""
+        """Fetch all listing pages for the relevant age groups."""
         cards: list[str] = []
         for group in self.AGE_GROUPS:
             url = f"{self.URL}?age_range_group={group}"

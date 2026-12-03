@@ -136,8 +136,8 @@ class TestParse:
         assert d.url == "https://spanielaid.co.uk/spaniel/luna-sa5555/"
         assert d.photo_url == "https://spanielaid.co.uk/wp-content/photo.jpg"
 
-    def test_male_filtered_out(self, tmp_path):
-        """Male dog — should be filtered out."""
+    def test_male_kept(self, tmp_path):
+        """Males are kept; the profiles apply gender criteria."""
         html = """
         <div class="brxe-posts dog-card-style">
           <ul class="bricks-layout-wrapper">
@@ -163,10 +163,11 @@ class TestParse:
         </div>
         """
         c = SpanielAidChecker(str(tmp_path))
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [d.name for d in dogs] == ["Ralphie"]
 
-    def test_over_12_months_filtered_out(self, tmp_path):
-        """Female but 15 months old — should be filtered out (>12 months)."""
+    def test_over_12_months_kept(self, tmp_path):
+        """Age criteria belong to the profiles, so 15 months is kept."""
         html = """
         <div class="brxe-posts dog-card-style">
           <ul class="bricks-layout-wrapper">
@@ -192,10 +193,11 @@ class TestParse:
         </div>
         """
         c = SpanielAidChecker(str(tmp_path))
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [d.name for d in dogs] == ["Bella"]
 
-    def test_female_with_years_filtered_out(self, tmp_path):
-        """Female but 4 years old — should be filtered out (>12 months)."""
+    def test_female_with_years_kept(self, tmp_path):
+        """4 years old is kept; profiles decide age."""
         html = """
         <div class="brxe-posts dog-card-style">
           <ul class="bricks-layout-wrapper">
@@ -221,7 +223,8 @@ class TestParse:
         </div>
         """
         c = SpanielAidChecker(str(tmp_path))
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [d.name for d in dogs] == ["Daisy"]
 
     def test_reserved_status_filtered_out(self, tmp_path):
         """Female puppy with reserved status should be filtered out."""
@@ -335,7 +338,7 @@ class TestParse:
         assert len(dogs) == 1
 
     def test_multiple_cards_mixed(self, tmp_path):
-        """Multiple cards — only the female under 12 months should pass."""
+        """All available dogs are kept regardless of gender or age."""
         html = """
         <div class="brxe-posts dog-card-style">
           <ul class="bricks-layout-wrapper">
@@ -398,8 +401,11 @@ class TestParse:
         """
         c = SpanielAidChecker(str(tmp_path))
         dogs = c.parse(html)
-        assert len(dogs) == 1
-        assert dogs[0].name == "Luna"
+        assert {d.name for d in dogs} == {
+            "Milo",
+            "Luna",
+            "Poppadom",
+        }
 
     def test_1_year_old_filtered_out(self, tmp_path):
         """Female at exactly 1 year (12 months) — boundary case, should be included."""
@@ -481,6 +487,5 @@ class TestIntegration:
         """
         c = SpanielAidChecker(str(tmp_path))
         dogs = c.parse(html)
-        # Daisy is Female but 4 years > 12 months, so filtered out
-        # Milo is Male, so filtered out
-        assert dogs == []
+        # Daisy is reserved; Milo (male, 15 months) is kept.
+        assert [d.name for d in dogs] == ["Milo"]

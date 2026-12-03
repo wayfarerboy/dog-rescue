@@ -2,7 +2,7 @@
 
 Checks 13 dog adoption websites for new dogs matching criteria
 (female, under 1 year old), filters by driving distance from Worcester,
-and sends email notifications via msmtp.
+and sends email notifications via the SMTP2Go API.
 
 ## Quick start
 
@@ -37,8 +37,7 @@ on-screen help is also one keypress away inside the menu (option **1**).
 
 ```bash
 uv sync
-cp .env.example .env   # edit with your email + Google Maps API key
-brew install msmtp      # for sending email
+cp .env.example .env   # edit with your email, SMTP2Go key + Google Maps API key
 ```
 
 ### `.env` config
@@ -74,6 +73,8 @@ uv run python dog_rescue.py
 
 Fetches all sites live, filters by distance, caches results in `data/`,
 and emails new dogs. Dogs from centers beyond `MAX_DISTANCE_MILES` are excluded.
+Site checkers fetch broadly (all genders, and ages wide enough for any profile) —
+gender, age and breed criteria are applied per search, not per site.
 If `SECOND_EMAIL` is set, a second search runs over the same fetched data with
 its own origin, criteria, cache (`data/<SECOND_CACHE_DIR>/`) and email — so each
 recipient only sees dogs that are new to them.

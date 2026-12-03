@@ -110,22 +110,16 @@ class WildAcreChecker(SiteChecker):
         return dogs
 
     def check(self) -> list[Dog]:
-        """Fetch, parse, filter, and return new dogs.
+        """Fetch, parse and return new dogs.
 
-        Post-parse filtering: female only, age <= 12 months.
+        Gender/age criteria belong to the search profiles.
         """
         raw = self.fetch()
         all_dogs = self.parse(raw)
 
-        # Post-parse filtering
-        filtered = [
-            d for d in all_dogs
-            if d.gender == "Female" and _age_months(d.age) <= 12
-        ]
-
-        new = self.diff(filtered)
+        new = self.diff(all_dogs)
         if new or not self._data_path.exists():
-            self._save_current(filtered)
+            self._save_current(all_dogs)
         return new
 
 

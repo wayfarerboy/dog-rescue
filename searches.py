@@ -14,6 +14,7 @@ Usage:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,7 +65,9 @@ class Search:
             before = len(result)
             keep = self.gender.lower()
             result = [
-                d for d in result if not d.gender or d.gender.lower() == keep
+                d
+                for d in result
+                if not d.gender or keep in _gender_words(d.gender)
             ]
             removed = before - len(result)
             if removed:
@@ -262,3 +265,9 @@ def load_searches(env: dict[str, str]) -> list[Search]:
 def _hours(minutes: float) -> str:
     hours = minutes / 60
     return f"{hours:g}h" if hours != 1 else "1h"
+
+
+def _gender_words(value: str) -> set[str]:
+    """Split a gender string into words, so pairs like
+    ``"Male & Female"`` match either gender."""
+    return set(re.findall(r"[a-z]+", value.lower()))

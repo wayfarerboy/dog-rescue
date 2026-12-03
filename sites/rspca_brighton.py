@@ -80,14 +80,7 @@ class RSPCABrightonChecker(SiteChecker):
             # and known typo "Make" → Male)
             gender = self._normalize_gender(gender_raw)
 
-            # Quick filter: only females
-            if gender != "Female":
-                continue
-
-            # Parse age and filter to ≤12 months
-            months = self._parse_age_months(age)
-            if months > 12:
-                continue
+            # Gender/age criteria are applied per search profile.
 
             dogs.append(
                 Dog(

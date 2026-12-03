@@ -34,18 +34,9 @@ class CotswoldsChecker(SiteChecker):
         cards = self._parse_listing_cards(raw)
 
         for card in cards:
-            # Pre-filter: female only (avoids unnecessary detail page fetches)
-            if card["gender"] != "Female":
-                continue
-
             # Fetch the detail page for age, breed, location, and photo
             detail_html = self._fetch_detail_page(card["url"])
             age, breed, location, photo_url = self._parse_detail_page(detail_html)
-
-            # Post-scrape filter: age ≤ 12 months
-            age_months = self._parse_age_months(age)
-            if age_months > 12:
-                continue
 
             dogs.append(
                 Dog(

@@ -103,11 +103,11 @@ class EastMidlandsDogRescueChecker(SiteChecker):
 
         return dogs
 
-    def check(self) -> list[Dog]:
-        """Fetch, parse, scrape detail pages, filter, and return new dogs.
+    def get_all(self) -> list[Dog]:
+        """Fetch, parse, scrape detail pages, and return available dogs.
 
-        Post-scrape filtering: female only, age <= 12 months.
-        Reserved dogs are already excluded by parse().
+        Reserved dogs are excluded; gender/age criteria belong to the
+        search profiles.
         """
         raw = self.fetch()
         all_dogs = self.parse(raw)
@@ -132,12 +132,14 @@ class EastMidlandsDogRescueChecker(SiteChecker):
             except Exception:
                 pass
 
-        # Post-scrape filtering
-        filtered = [d for d in available if d.gender == "Female" and self._age_months(d.age) <= 12]
+        return available
 
-        new = self.diff(filtered)
+    def check(self) -> list[Dog]:
+        """Return dogs that are new since the last check."""
+        dogs = self.get_all()
+        new = self.diff(dogs)
         if new or not self._data_path.exists():
-            self._save_current(filtered)
+            self._save_current(dogs)
         return new
 
     # ── internal helpers ────────────────────────────────────────────

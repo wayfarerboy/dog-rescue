@@ -111,6 +111,22 @@ class TestSelect:
         result, _ = search.select(dogs)
         assert [d.name for d in result] == ["Six"]
 
+    def test_five_year_ceiling_includes_four_and_excludes_six(self):
+        search = Search(name="second", recipient="a@b", max_age_months=60)
+        dogs = [
+            _dog(name="Four", age="4 years"),
+            _dog(name="Five", age="5 years"),
+            _dog(name="Six", age="6 years"),
+        ]
+        result, _ = search.select(dogs)
+        assert [d.name for d in result] == ["Four", "Five"]
+
+    def test_paired_gender_matches_either_side(self):
+        search = Search(name="main", recipient="a@b", gender="Female")
+        dogs = [_dog(name="Pair", gender="Male & Female")]
+        result, _ = search.select(dogs)
+        assert [d.name for d in result] == ["Pair"]
+
     def test_unparseable_age_is_kept(self):
         search = Search(name="main", recipient="a@b", max_age_months=12)
         result, _ = search.select([_dog(age="unknown")])

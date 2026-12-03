@@ -66,7 +66,7 @@ class TestParse:
         c = SCSRChecker(str(tmp_path))
         assert c.parse("<html></html>") == []
 
-    def test_filters_to_female_only(self, tmp_path):
+    def test_keeps_male(self, tmp_path):
         html = """
         <article class="scsr-finder-card">
           <h3>Rex</h3>
@@ -87,9 +87,11 @@ class TestParse:
         </article>
         """
         c = SCSRChecker(str(tmp_path))
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [d.name for d in dogs] == ["Rex"]
 
-    def test_filters_to_month_based_age_only(self, tmp_path):
+    def test_keeps_non_month_age(self, tmp_path):
+        """Age criteria belong to the search profiles, not the site."""
         html = """
         <article class="scsr-finder-card">
           <h3>Luna</h3>
@@ -110,7 +112,9 @@ class TestParse:
         </article>
         """
         c = SCSRChecker(str(tmp_path))
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [d.name for d in dogs] == ["Luna"]
+        assert dogs[0].age == "2 Years"
 
     def test_female_puppy_included(self, tmp_path):
         html = """
@@ -259,5 +263,5 @@ class TestParse:
         """
         c = SCSRChecker(str(tmp_path))
         dogs = c.parse(html)
-        assert len(dogs) == 1
-        assert dogs[0].name == "Luna"
+        # Rex is kept regardless of gender; Luna still matches.
+        assert {d.name for d in dogs} == {"Rex", "Luna"}

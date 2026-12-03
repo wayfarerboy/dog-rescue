@@ -356,8 +356,8 @@ class TestParse:
         c = CotswoldsChecker(str(tmp_path))
         assert c.parse("<html></html>") == []
 
-    def test_male_filtered_out(self, tmp_path):
-        """Male dog should be filtered out before detail page fetch."""
+    def test_male_kept(self, tmp_path):
+        """Males are kept; gender criteria belong to the search profiles."""
         html = """
         <div class="vehica-car-card vehica-car vehica-car-card-v2">
           <div class="vehica-car-card__inner">
@@ -373,11 +373,17 @@ class TestParse:
         </div>
         """
         c = CotswoldsChecker(str(tmp_path))
-        # Male is filtered before detail fetch, so _fetch_detail_page should not be called
-        with patch.object(c, "_fetch_detail_page") as mock_fetch:
+        detail_html = """<div class="vehica-car-attributes">
+          <div class="vehica-car-attributes__name">Age:</div>
+          <div class="vehica-car-attributes__values">2 years old</div>
+          <div class="vehica-car-attributes__name">Breed:</div>
+          <div class="vehica-car-attributes__values">Terrier</div>
+        </div>"""
+        with patch.object(c, "_fetch_detail_page", return_value=detail_html):
             dogs = c.parse(html)
-            mock_fetch.assert_not_called()
-        assert dogs == []
+        assert len(dogs) == 1
+        assert dogs[0].name == "Rex"
+        assert dogs[0].gender == "Male"
 
     def test_female_under_12_months_included(self, tmp_path):
         """Female dog aged 6 months should be included."""
@@ -425,8 +431,8 @@ class TestParse:
         assert d.photo_url == "https://example.org/luna.jpg"
         assert d.url == "https://cotswoldsdogsandcatshome.org.uk/animals/luna/"
 
-    def test_female_over_12_months_filtered_out(self, tmp_path):
-        """Female dog over 12 months should be filtered out."""
+    def test_older_dog_kept(self, tmp_path):
+        """Age criteria belong to the search profiles, so 1.5 years is kept."""
         listing_html = """
         <div class="vehica-car-card vehica-car vehica-car-card-v2">
           <div class="vehica-car-card__inner">
@@ -452,7 +458,9 @@ class TestParse:
         c = CotswoldsChecker(str(tmp_path))
         with patch.object(c, "_fetch_detail_page", return_value=detail_html):
             dogs = c.parse(listing_html)
-        assert dogs == []
+        assert len(dogs) == 1
+        assert dogs[0].name == "Bella"
+        assert dogs[0].age == "1.5 years old"
 
     def test_12_months_exactly_included(self, tmp_path):
         """Female dog at exactly 12 months (1 year) should be included."""
@@ -493,7 +501,7 @@ class TestParse:
         assert dogs[0].photo_url == "https://example.org/pup.jpg"
 
     def test_multiple_cards_mixed(self, tmp_path):
-        """Only female under 12 months should pass."""
+        """All available dogs are kept regardless of gender or age."""
         listing_html = """
         <div class="vehica-car-card vehica-car vehica-car-card-v2">
           <div class="vehica-car-card__inner">
@@ -565,9 +573,8 @@ class TestParse:
 
         with patch.object(c, "_fetch_detail_page", side_effect=mock_fetch):
             dogs = c.parse(listing_html)
-        # Rex: male -> filtered. Daisy: female but 3y -> filtered.
-        # Luna: female, 6 months -> included.
-        assert len(dogs) == 1
-        assert dogs[0].name == "Luna"
-        assert dogs[0].location == "Cambridge"
-        assert dogs[0].photo_url == "https://example.org/luna.jpg"
+        # All three are available; filtering is per search profile.
+        assert {d.name for d in dogs} == {"Rex", "Luna", "Daisy"}
+        luna = next(d for d in dogs if d.name == "Luna")
+        assert luna.location == "Cambridge"
+        assert luna.photo_url == "https://example.org/luna.jpg"

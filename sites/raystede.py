@@ -34,8 +34,7 @@ class RaystedeChecker(SiteChecker):
         Filters:
         - Species must be "Dog"
         - Skip dogs marked "Home Found" (reserved=1)
-        - Female only (including pairs with "Male & Female")
-        - Age ≤ 12 months
+        - Gender and age are left to the search profiles
         """
         data = json.loads(raw)
         if data.get("status") != "success":
@@ -56,13 +55,6 @@ class RaystedeChecker(SiteChecker):
             age = animal.get("age", "")
             animalref = animal.get("animalref", "")
             image = animal.get("image", "")
-
-            # Post-scrape filtering: female only + age ≤ 12 months
-            if "Female" not in gender:
-                continue
-            age_months = self._parse_age_months(age)
-            if age_months > 12:
-                continue
 
             # Status
             status = (
