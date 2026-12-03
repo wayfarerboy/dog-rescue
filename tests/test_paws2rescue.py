@@ -69,6 +69,14 @@ class TestParse:
         names = [d.name for d in checker(tmp_path).parse(LISTING)]
         assert "Olive Available Soon" not in names
 
+    def test_senior_label_becomes_age(self, tmp_path):
+        html = (
+            '<ul data-dogs><li class="tile" data-sex="Good Girl">'
+            '<h2><a href="/dog/matilda/">Matilda (Senior)</a></h2></li></ul>'
+        )
+        dogs = checker(tmp_path).parse(html)
+        assert dogs[0].age == "Senior"
+
     def test_missing_link_skipped(self, tmp_path):
         html = '<ul data-dogs><li class="tile"><h2>No link</h2></li></ul>'
         assert checker(tmp_path).parse(html) == []

@@ -74,10 +74,14 @@ class Paws2RescueChecker(SiteChecker):
             if img:
                 photo_url = img.get("src", "") or img.get("data-src", "") or ""
 
+            # The site marks some dogs "(Senior)" in the title; the detail
+            # page often omits an age, so keep the label for age filtering.
+            age = "Senior" if "senior" in tile_text else ""
+
             dogs.append(
                 Dog(
                     name=name,
-                    age="",                       # Filled from detail page
+                    age=age,                      # Otherwise filled from detail
                     gender=self._normalize_gender(tile.get("data-sex", "")),
                     breed="",                      # Filled from detail page
                     url=urljoin(BASE_URL, href),

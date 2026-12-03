@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from distance_lookup import DistanceLookup, filter_dogs_by_drive
+from filters import parse_age_months
 from searches import (
     Search,
     load_cached_urls,
@@ -25,6 +26,12 @@ def _dog(**kwargs) -> Dog:
     )
     defaults.update(kwargs)
     return Dog(**defaults)
+
+
+class TestAgeParsing:
+    def test_senior_label_counts_as_old(self):
+        assert parse_age_months("Senior") == 120
+        assert parse_age_months("unknown") is None
 
 
 class TestLoadSearches:

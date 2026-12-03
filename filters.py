@@ -68,6 +68,10 @@ def parse_age_months(age_str: str) -> int | None:
     # Try to find number in lower part
     num_match = re.search(r"(\d+(?:\.\d+)?)", lower_text)
     if not num_match:
+        # "Senior" has no number but is safely older than any puppy/adult
+        # ceiling the search profiles use.
+        if re.search(r"\bsenior\b", text):
+            return 120
         return None
     count = float(num_match.group(1))
 
