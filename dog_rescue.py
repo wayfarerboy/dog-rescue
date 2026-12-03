@@ -3,8 +3,8 @@
 search profile's criteria (breed, gender, age, drive time) and email the
 new dogs to that profile's recipient.
 
-Usage:  python3 dog_rescue.py
-Cron:   0 8 * * * cd /path/to/dog-rescue && python3 dog_rescue.py
+Usage:  python3 dog_rescue.py [--dry-run]
+Cron:   0 6-22 * * * /path/to/dog-rescue/.venv/bin/python /path/to/dog-rescue/dog_rescue.py
 """
 
 from __future__ import annotations
