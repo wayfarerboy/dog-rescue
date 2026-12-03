@@ -36,6 +36,7 @@ class TestLoadSearches:
         assert search.recipient == "me@example.com"
         assert search.gender == "Female"
         assert search.max_age_months == 12
+        assert search.max_age_exclusive is True
         assert search.active_only is True
 
     def test_second_search_from_env(self):
@@ -97,6 +98,18 @@ class TestSelect:
         dogs = [_dog(age="6 Months"), _dog(name="Old", age="2 Years")]
         result, parts = search.select(dogs)
         assert [d.name for d in result] == ["Bella"]
+        assert parts == ["—1 age"]
+
+    def test_exclusive_age_ceiling_drops_exactly_12_months(self):
+        search = Search(
+            name="main", recipient="a@b", max_age_months=12, max_age_exclusive=True
+        )
+        dogs = [
+            _dog(name="Eleven", age="11 Months"),
+            _dog(name="Twelve", age="1 Year Old"),
+        ]
+        result, parts = search.select(dogs)
+        assert [d.name for d in result] == ["Eleven"]
         assert parts == ["—1 age"]
 
     def test_min_age(self):

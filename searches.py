@@ -42,6 +42,7 @@ class Search:
     gender: str | None = None          # None = any gender
     min_age_months: int | None = None
     max_age_months: int | None = None
+    max_age_exclusive: bool = False   # True = strictly under max_age_months
     breed_keywords: tuple[str, ...] = ()
     max_distance_miles: float | None = None
     max_drive_minutes: float | None = None
@@ -95,9 +96,11 @@ class Search:
             return True  # conservative: don't hide unparseable ages
         if self.min_age_months is not None and months < self.min_age_months:
             return False
-        return not (
-            self.max_age_months is not None and months > self.max_age_months
-        )
+        if self.max_age_months is None:
+            return True
+        if self.max_age_exclusive:
+            return months < self.max_age_months
+        return months <= self.max_age_months
 
     def _breed_matches(self, breed: str) -> bool:
         text = (breed or "").lower()
@@ -218,6 +221,7 @@ def load_searches(env: dict[str, str]) -> list[Search]:
                 origin_label=DEFAULT_ORIGIN_LABEL,
                 gender="Female",
                 max_age_months=12,
+                max_age_exclusive=True,
                 max_distance_miles=(
                     _float(max_miles, 120.0) if max_miles.strip() else None
                 ),
