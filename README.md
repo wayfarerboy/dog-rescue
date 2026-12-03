@@ -1,7 +1,7 @@
 # Dog Rescue
 
-Checks 13 dog adoption websites for new dogs matching criteria
-(female, under 1 year old), filters by driving distance from Worcester,
+Checks 24 dog adoption websites for new dogs matching each search
+profile's criteria, filters by driving distance from each profile's origin,
 and sends email notifications via the SMTP2Go API.
 
 ## Quick start
@@ -19,19 +19,35 @@ on-screen help is also one keypress away inside the menu (option **1**).
 
 | Site | Method |
 |------|--------|
-| **All Dogs Matter** | HTML scrape → content filter |
+| **All Dogs Matter** | HTML scrape → paginated listing |
+| **Amicii Dog Rescue** | HTML scrape → embedded JSON |
+| **Blue Cross (Bromsgrove, Burford)** | headless Chromium → detail pages |
+| **Brighter Days Rescue** | HTML scrape → detail pages |
+| **Cheltenham Animal Shelter** | HTML scrape → detail pages |
 | **Cotswolds Dogs & Cats Home** | HTML scrape → detail pages |
 | **Dogs Trust** | GraphQL API |
+| **East Midlands Dog Rescue** | HTML scrape → detail pages |
+| **Forest Dog Rescue** | HTML scrape → detail pages |
+| **German Shepherd Rescue (GSDR)** | HTML scrape → detail pages |
 | **Jerry Green Dog Rescue** | HTML scrape |
 | **Many Tears Rescue** | URL query params → HTML scrape |
-| **Paws2Rescue** | WP REST API |
+| **Paws2Rescue** | HTML scrape → detail pages |
 | **Pro Dogs Direct** | HTML scrape |
 | **Raystede** | JSON API |
 | **RSPCA Brighton** | HTML scrape → detail pages |
-| **RSPCA Leeds & Wakefield** | HTML scrape → detail pages |
 | **Second Chance Spaniel Rescue** | HTML scrape |
+| **Small Dog Rescue** | HTML scrape |
 | **South East Dog Rescue** | HTML scrape → detail pages |
 | **Spaniel Aid** | HTML scrape |
+| **Starfish Dog Rescue** | HTML scrape → detail pages |
+| **Wild Acre Rescue** | HTML scrape → detail pages |
+| **Wythall Animal Sanctuary** | HTML scrape → detail pages |
+
+The canonical list lives in `sites/registry.py`. Disabled checkers are
+commented out there with the reason (currently Birmingham Dogs Home: 403/timeouts).
+Blue Cross needs the optional Playwright dependency (`uv sync --extra playwright`
+then `uv run playwright install chromium`); without it the checker falls back to
+cloudscraper, which the site's Cloudflare challenge usually rejects.
 
 ## Setup
 
@@ -52,7 +68,13 @@ cp .env.example .env   # edit with your email, SMTP2Go key + Google Maps API key
 | `SECOND_ORIGIN` | Address the second search measures from (default: `BB11 4RL, UK`) |
 | `SECOND_MAX_DRIVE_MINUTES` | Max driving time in minutes for the second search (default: 120) |
 | `SECOND_BREED` | Comma-separated breed keywords, e.g. `labrador` (any gender by default) |
-| `SECOND_MAX_AGE_MONTHS` | Max age for the second search (default: 12) |
+| `SECOND_GENDER` | Gender for the second search (`any`, `Male`, `Female`) |
+| `SECOND_MIN_AGE_MONTHS` | Minimum age in months for the second search (default: none) |
+| `SECOND_MAX_AGE_MONTHS` | Max age in months for the second search (default: 12) |
+| `SECOND_MAX_DISTANCE_MILES` | Optional distance limit (miles) instead of drive time |
+| `SECOND_CACHE_DIR` | Cache subdirectory for the second search (default: `second`) |
+| `SMTP2GO_API_KEY` | SMTP2Go API key used to send notifications |
+| `SMTP2GO_SENDER` | Optional sender address (defaults to the primary recipient) |
 
 ## Usage
 
@@ -124,16 +146,23 @@ Or use the interactive CLI (`uv run python cli.py`):
 ### Cache management
 
 ```bash
-uv run python populate_caches.py           # build baseline caches for all 13 sites
+uv run python populate_caches.py           # build baseline caches for all configured sites
 uv run python repair_cache.py              # repair entries by scraping profile pages
 uv run python repair_cache.py --dry-run    # preview repairs without fetching
 ```
 
-### Cron (daily at 8am)
+### Cron
+
+The production crontab runs hourly, 06:00–22:00:
 
 ```
-0 8 * * * cd /Users/alpagan/Documents/dog-rescue && /Users/alpagan/.local/bin/uv run python dog_rescue.py
+0 6-22 * * * /Users/alpagan/Documents/dog-rescue/.venv/bin/python /Users/alpagan/Documents/dog-rescue/dog_rescue.py
 ```
+
+Cron executes the working tree, so a real run refuses to start when any
+`.py` file has uncommitted changes; `--dry-run` is exempt. A lockfile in
+`data/` also stops overlapping runs. Develop in a separate worktree or on a
+branch when you don't want to pause notifications.
 
 ## Structure
 
@@ -155,19 +184,7 @@ uv run python repair_cache.py --dry-run    # preview repairs without fetching
 ├── sites/
 │   ├── base.py           # Dog dataclass + SiteChecker ABC + field names
 │   ├── registry.py       # Shared checker registry (get_checkers())
-│   ├── all_dogs_matter.py
-│   ├── cotswolds.py
-│   ├── dogs_trust.py
-│   ├── jerry_green.py
-│   ├── many_tears.py
-│   ├── paws2rescue.py
-│   ├── pro_dogs_direct.py
-│   ├── raystede.py
-│   ├── rspca_brighton.py
-│   ├── rspca_leeds.py
-│   ├── scsr.py           # Second Chance Spaniel Rescue
-│   ├── south_east_dog_rescue.py
-│   └── spaniel_aid.py
+│   ├── ...               # one module per checker (see registry.py)
 ├── tests/
 │   ├── test_*.py         # Per-site tests + script tests
 │   └── ...

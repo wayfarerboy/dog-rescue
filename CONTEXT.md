@@ -17,3 +17,20 @@
 ## Decisions
 
 See `docs/adr/` for architectural decisions (e.g. **ADR-0001** ignored-dog tracking).
+
+## Additional decisions
+
+- **Age bounds** — `max_age_months` is inclusive by default; the primary
+  profile sets `max_age_exclusive` so exactly-12-month dogs (Dogs Trust
+  "1 Year Old") do not match "under 1 year". The second profile's 60-month
+  ceiling stays inclusive.
+- **Distance bypass is checker-level** — Amicii and Paws2Rescue transport dogs
+  from abroad, so their listed location is not the adopter's drive. Their
+  `bypass_distance_filter` applies to every search profile; the distance limit
+  is meaningless for them.
+- **Reserved filtering** — checkers drop reserved/home-found dogs in `parse()`
+  and the orchestrator drops any `Reserved` status again before selection, so a
+  reserved dog never reaches an email. A status flip back to available shows up
+  as new.
+- **Cron safety** — real runs refuse to start with dirty `.py` sources and hold
+  `data/.dog_rescue.lock`. `--dry-run` skips both guards.

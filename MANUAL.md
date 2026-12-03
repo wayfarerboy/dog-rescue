@@ -1,8 +1,8 @@
 # Dog Rescue — User Manual
 
-This tool monitors dog adoption sites for dogs that match your criteria
-(female, under 1 year), filters them by driving distance from home, and helps
-you track which ones you've already looked at.
+This tool monitors dog adoption sites for dogs that match each search
+profile's criteria, filters them by driving distance from that profile's
+origin, and helps you track which ones you've already looked at.
 
 ## Single point of entry
 
