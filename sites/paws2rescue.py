@@ -26,10 +26,28 @@ _HEADERS = {
     ),
 }
 
-_AGE_RE = re.compile(
-    r"age\s*:\s*(?:approx\.?\s*)?(?P<age>.+)", re.IGNORECASE
+# Live profiles pack several fields into one <p>, e.g.
+# "Name: … Gender: … Age: approx. 3 Years old DOB approx. 2023 …".
+# Stop each field at the next known label instead of requiring the whole
+# paragraph to be that field.
+_FIELD_END = (
+    r"(?=\s+(?:dob|date\s+of\s+birth|estimated\s+size|size|breed|"
+    r"gender|sex|name)\b|$)"
 )
-_BREED_RE = re.compile(r"breed\s*:\s*(?P<breed>.+)", re.IGNORECASE)
+_AGE_RE = re.compile(r"\bage\s*:\s*(?P<age>.+?)" + _FIELD_END, re.IGNORECASE)
+_BREED_RE = re.compile(r"\bbreed\s*:\s*(?P<breed>.+?)" + _FIELD_END, re.IGNORECASE)
+# Some profiles (e.g. Bertie) omit the Age field and only state the age in
+# prose: "She is 6-7 years old" / "a gentle 8-year-old girl".
+_PROSE_AGE_RE = re.compile(
+    r"\b(?:is|aged)\s+(?:approx\.?\s*)?"
+    r"(?P<num>\d+(?:\.\d+)?(?:\s*[-\u2013\u2014]\s*\d+(?:\.\d+)?)?)\s*"
+    r"(?P<unit>years?|yrs?|months?|weeks?)\s+old\b",
+    re.IGNORECASE,
+)
+_HYPHEN_AGE_RE = re.compile(
+    r"\b(?P<num>\d+)\s*[-\u2013\u2014]\s*year\s*[-\u2013\u2014]\s*old\b",
+    re.IGNORECASE,
+)
 
 
 class Paws2RescueChecker(SiteChecker):
@@ -64,8 +82,7 @@ class Paws2RescueChecker(SiteChecker):
             # so a status flip back to available is reported as new.
             tile_text = " ".join(tile.get_text(" ", strip=True).lower().split())
             if any(
-                marker in tile_text
-                for marker in ("reserved", "available soon", "soon available")
+                marker in tile_text for marker in ("reserved", "available soon", "soon available")
             ):
                 continue
 
@@ -81,9 +98,9 @@ class Paws2RescueChecker(SiteChecker):
             dogs.append(
                 Dog(
                     name=name,
-                    age=age,                      # Otherwise filled from detail
+                    age=age,  # Otherwise filled from detail
                     gender=self._normalize_gender(tile.get("data-sex", "")),
-                    breed="",                      # Filled from detail page
+                    breed="",  # Filled from detail page
                     url=urljoin(BASE_URL, href),
                     status="Available",
                     location=tile.get("data-location", ""),
@@ -133,12 +150,14 @@ class Paws2RescueChecker(SiteChecker):
         soup = BeautifulSoup(html, "html.parser")
         age = ""
         breed = ""
-        for p in soup.select("p"):
-            text = " ".join(p.get_text(" ", strip=True).split())
-            if not age and (m := _AGE_RE.fullmatch(text)):
+        texts = [" ".join(p.get_text(" ", strip=True).split()) for p in soup.select("p")]
+        for text in texts:
+            if not age and (m := _AGE_RE.search(text)):
                 age = _clean_age(m.group("age"))
-            elif not breed and (m := _BREED_RE.fullmatch(text)):
+            if not breed and (m := _BREED_RE.search(text)):
                 breed = m.group("breed").strip()
+        if not age:
+            age = _age_from_prose(texts)
         return age, breed, self._extract_og_image(soup)
 
     @staticmethod
@@ -163,9 +182,22 @@ class Paws2RescueChecker(SiteChecker):
         return raw or ""
 
 
+def _age_from_prose(texts: list[str]) -> str:
+    """Fall back to an age mentioned in a profile's prose."""
+    for text in texts:
+        if m := _PROSE_AGE_RE.search(text):
+            unit = m.group("unit").lower()
+            unit = {"yr": "year", "yrs": "years"}.get(unit, unit)
+            return f"{m.group('num')} {unit.capitalize()}"
+        if m := _HYPHEN_AGE_RE.search(text):
+            return f"{m.group('num')} Years"
+    return ""
+
+
 def _clean_age(value: str) -> str:
     """Normalise "2 Years old" / "7 Months" to a compact age label."""
     text = " ".join(value.split())
+    text = re.sub(r"^(?:approx\.?|approximately|about)\s+", "", text, flags=re.IGNORECASE)
     for suffix in (" old", "old"):
         if text.lower().endswith(suffix):
             text = text[: -len(suffix)].strip()

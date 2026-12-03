@@ -109,6 +109,31 @@ class TestDetail:
         assert age == ""
         assert breed == ""
 
+    def test_parse_detail_fields_in_one_paragraph(self, tmp_path):
+        # Live profiles pack every field into one <p>; the age must not be
+        # lost just because the paragraph does not start with "Age:".
+        html = (
+            "<p>Name: Elsie Gender: Female Age: approx. 3 Years old "
+            "DOB approx. 2023 Estimated size: Small to Medium</p>"
+        )
+        age, _, _ = checker(tmp_path)._parse_detail(html)
+        assert age == "3 Years"
+
+    def test_parse_detail_age_from_prose(self, tmp_path):
+        html = (
+            "<p>Bertie (F) is a gorgeous, large size cross. "
+            "She is 6-7 years old, and around 30kg.</p>"
+        )
+        age, _, _ = checker(tmp_path)._parse_detail(html)
+        assert age == "6-7 Years"
+
+    def test_parse_detail_age_from_prose_prefers_structured_field(self, tmp_path):
+        html = (
+            "<p>Name: Dottie Age: approx. 8 Years old</p><p>Dottie is a gentle 8-year-old girl.</p>"
+        )
+        age, _, _ = checker(tmp_path)._parse_detail(html)
+        assert age == "8 Years"
+
     def test_parse_detail_og_image(self, tmp_path):
         html = '<meta property="og:image" content="https://x/dog.jpg">'
         *_, photo = checker(tmp_path)._parse_detail(html)
