@@ -14,7 +14,6 @@ def test_all_checkers_present() -> None:
     expected = sorted([
         "All Dogs Matter",
         "Amicii Dog Rescue",
-        "Birmingham Dogs Home",
         "Blue Cross Bromsgrove",
         "Blue Cross Burford",
         "Brighter Days Rescue",
@@ -40,6 +39,6 @@ def test_all_checkers_present() -> None:
         "Wythall Animal Sanctuary",
     ])
 
-    assert len(checkers) >= 25, f"Expected at least 25 checkers, got {len(checkers)}"
+    assert len(checkers) >= 24, f"Expected at least 24 checkers, got {len(checkers)}"
     missing = set(expected) ^ set(site_names)
     assert site_names == expected, f"Missing or unexpected checkers: {missing}"

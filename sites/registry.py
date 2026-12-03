@@ -12,8 +12,6 @@ from __future__ import annotations
 from sites.all_dogs_matter import AllDogsMatterChecker
 from sites.amicii import AmiciiChecker
 from sites.base import SiteChecker
-from sites.birch_hill import BirchHillChecker
-from sites.birmingham_dogs_home import BirminghamDogsHomeChecker
 from sites.blue_cross import BlueCrossChecker
 from sites.brighter_days import BrighterDaysChecker
 from sites.cheltenham import CheltenhamChecker
@@ -33,7 +31,6 @@ from sites.small_dog_rescue import SmallDogRescueChecker
 from sites.south_east_dog_rescue import SouthEastDogRescueChecker
 from sites.spaniel_aid import SpanielAidChecker
 from sites.starfish import StarfishChecker
-from sites.teckels import TeckelsChecker
 from sites.wild_acre import WildAcreChecker
 from sites.wythall import WythallChecker
 
@@ -47,7 +44,7 @@ def get_checkers(data_dir: str) -> list[SiteChecker]:
     return [
         AllDogsMatterChecker(data_dir),
         AmiciiChecker(data_dir),
-        BirminghamDogsHomeChecker(data_dir),
+        # BirminghamDogsHomeChecker(data_dir),  # 403/timeouts from every client since 2026-12
         # BirchHillChecker(data_dir),  # Cloudflare blocks automated access
         BrighterDaysChecker(data_dir),
         CheltenhamChecker(data_dir),

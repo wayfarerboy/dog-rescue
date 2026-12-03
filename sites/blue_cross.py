@@ -10,6 +10,7 @@ which is used to filter out non-dogs.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from typing import ClassVar
 
@@ -20,6 +21,12 @@ from bs4 import BeautifulSoup
 from .base import Dog, SiteChecker
 
 BASE_URL = "https://www.bluecross.org.uk"
+
+_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36"
+)
 
 # Known centre configurations — path, display name, data file slug.
 CENTRES: dict[str, dict[str, str]] = {
@@ -45,6 +52,10 @@ class BlueCrossChecker(SiteChecker):
 
     # Shared scraper with cookie jar for Cloudflare bypass
     _scraper: ClassVar[cloudscraper.CloudScraper | None] = None
+    # Headless browser fallback: the site's Cloudflare challenge rejects
+    # plain HTTP clients even when cloudscraper is used.
+    _pw_playwright: ClassVar[object | None] = None
+    _pw_browser: ClassVar[object | None] = None
 
     def __init__(self, data_dir: str, centre_key: str) -> None:
         if centre_key not in CENTRES:
@@ -72,11 +83,19 @@ class BlueCrossChecker(SiteChecker):
 
     def fetch(self) -> str:
         """Fetch the centre listing page HTML."""
-        scraper = self._get_scraper()
-        url = f"{BASE_URL}{self._centre_path}"
-        resp = scraper.get(url, timeout=30)
-        resp.raise_for_status()
-        return resp.text
+        return self._fetch_html(f"{BASE_URL}{self._centre_path}")
+
+    def get_all(self) -> list[Dog]:
+        """Scrape this centre, then release the shared browser.
+
+        Other checkers (Small Dog Rescue, Happy Staffie) also use
+        Playwright's sync API and fail if another sync event loop is left
+        running, so the browser is stopped as soon as the scrape ends.
+        """
+        try:
+            return super().get_all()
+        finally:
+            self._stop_browser()
 
     def parse(self, raw: str) -> list[Dog]:
         """Parse listing HTML, visit each pet profile, return Dog objects."""
@@ -108,14 +127,65 @@ class BlueCrossChecker(SiteChecker):
 
     def _fetch_profile(self, url: str) -> str:
         """Fetch a single pet profile page. Overrideable for testing."""
-        scraper = self._get_scraper()
         try:
-            resp = scraper.get(url, timeout=30)
-            resp.raise_for_status()
-            return resp.text
+            return self._fetch_html(url)
         except _requests.exceptions.TooManyRedirects:
             # Some profiles (e.g. bella-1158684) redirect-loop; skip.
             return ""
+
+    @classmethod
+    def _fetch_html(cls, url: str) -> str:
+        """Fetch a Blue Cross page, preferring a headless browser."""
+        html = cls._browser_html(url)
+        if html is not None:
+            return html
+        scraper = cls._get_scraper()
+        resp = scraper.get(url, timeout=30)
+        resp.raise_for_status()
+        return resp.text
+
+    @classmethod
+    def _browser_html(cls, url: str) -> str | None:
+        """Load a page in Chromium, waiting out Cloudflare's challenge.
+
+        Returns None when Playwright is not installed, so the caller can
+        fall back to cloudscraper.
+        """
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            return None
+
+        try:
+            if cls._pw_browser is None:
+                cls._pw_playwright = sync_playwright().start()
+                cls._pw_browser = cls._pw_playwright.chromium.launch(
+                    args=["--disable-blink-features=AutomationControlled"],
+                )
+            page = cls._pw_browser.new_page(user_agent=_UA)
+            try:
+                page.goto(url, wait_until="domcontentloaded", timeout=45000)
+                for _ in range(20):
+                    if "just a moment" not in page.title().lower():
+                        break
+                    page.wait_for_timeout(1000)
+                return page.content()
+            finally:
+                page.close()
+        except Exception:
+            return None
+
+    @classmethod
+    def _stop_browser(cls) -> None:
+        """Close the shared browser and its Playwright event loop."""
+        if cls._pw_browser is not None:
+            with contextlib.suppress(Exception):
+                cls._pw_browser.close()
+        if cls._pw_playwright is not None:
+            with contextlib.suppress(Exception):
+                cls._pw_playwright.stop()
+        cls._pw_browser = None
+        cls._pw_playwright = None
 
     @staticmethod
     def _parse_profile(

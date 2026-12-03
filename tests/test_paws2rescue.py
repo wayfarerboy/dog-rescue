@@ -1,266 +1,138 @@
-"""Tests for Paws2Rescue site checker."""
-
-from bs4 import BeautifulSoup
+"""Tests for the Paws2Rescue checker (static Astro site)."""
 
 from sites.paws2rescue import Paws2RescueChecker
 
 
-def soup(html: str) -> BeautifulSoup:
-    return BeautifulSoup(html, "html.parser")
+def checker(tmp_path):
+    return Paws2RescueChecker(str(tmp_path))
 
 
-class TestHelpers:
-    def test_text(self):
-        assert Paws2RescueChecker._text(soup("<div><h3>Rover</h3></div>"), "h3") == "Rover"
+LISTING = """
+<ul class="grid c3 dogs" data-dogs>
+  <li class="tile" data-sex="Good Boy" data-size="Medium"
+      data-location="Romania">
+    <div class="pic tall"><img src="/media/lib/barky.webp" alt=""></div>
+    <div class="body">
+      <h2><a href="/dog/barky/">Barky</a></h2>
+      <ul class="chips"><li>Good Boy</li><li>Medium</li><li>Romania</li></ul>
+    </div>
+  </li>
+  <li class="tile" data-sex="Good Girl" data-size="Small"
+      data-location="England">
+    <div class="pic tall"><img src="/media/lib/eva.webp" alt=""></div>
+    <div class="body">
+      <h2><a href="/dog/eva/">Eva    Reserved</a></h2>
+      <ul class="chips"><li>Good Girl</li><li>Small</li><li>England</li></ul>
+    </div>
+  </li>
+  <li class="tile" data-sex="Good Girl" data-size="Small"
+      data-location="Romania">
+    <div class="body">
+      <h2><a href="/dog/olive/">Olive Available Soon</a></h2>
+    </div>
+  </li>
+</ul>
+"""
 
-    def test_text_missing(self):
-        assert Paws2RescueChecker._text(soup("<div></div>"), "h3") == ""
-
-    def test_parse_age_months(self):
-        assert Paws2RescueChecker._age_months("7 Months") == 7
-        assert Paws2RescueChecker._age_months("1 Month") == 1
-        assert Paws2RescueChecker._age_months("12 Months") == 12
-
-    def test_parse_age_years_to_months(self):
-        assert Paws2RescueChecker._age_months("1 Year") == 12
-        assert Paws2RescueChecker._age_months("2 Years") == 24
-
-    def test_parse_age_with_approx(self):
-        assert Paws2RescueChecker._age_months("approx. 7 Months old") == 7
-        assert Paws2RescueChecker._age_months("approx. 2 Years old") == 24
-
-    def test_parse_age_unparseable(self):
-        assert Paws2RescueChecker._age_months("") == 999
-        assert Paws2RescueChecker._age_months("Senior") == 999
-
-    def test_extract_detail_field(self):
-        html = "<p>Name: Bella</p>"
-        assert Paws2RescueChecker._extract_detail_field(soup(html), "Name") == "Bella"
-
-    def test_extract_detail_field_missing(self):
-        html = "<p>Gender: Female</p>"
-        assert Paws2RescueChecker._extract_detail_field(soup(html), "Name") == ""
-
-    def test_extract_age_from_detail(self):
-        html = "<p>Age: approx. 7 Months old</p>"
-        assert Paws2RescueChecker._extract_detail_field(soup(html), "Age") == "approx. 7 Months old"
-
-    def test_extract_breed_from_detail(self):
-        # Most dogs don't have a breed field; scraper returns empty string
-        html = "<p>Name: Olive</p><p>Age: 7 Months</p>"
-        assert Paws2RescueChecker._extract_detail_field(soup(html), "Breed") == ""
-
-    def test_extract_detail_field_with_unicode_bold(self):
-        """Detail pages use mathematical bold Unicode characters."""
-        # 𝗡𝗮𝗺𝗲: Bella (mathematical bold)
-        bold_name = "\U0001d5e1\U0001d5ee\U0001d5fa\U0001d5f2"
-        html = f"<p>{bold_name}: Bella</p>"
-        result = Paws2RescueChecker._extract_detail_field(soup(html), "Name")
-        assert result == "Bella"
-
-    def test_location_fallback(self):
-        """When API _embed is unavailable, _parse_location_names should handle
-        raw term ID lists gracefully (returns empty string)."""
-        names = Paws2RescueChecker._parse_location_names({}, [15])
-        assert names == ""
-
-    def test_parse_sex_name(self):
-        names = Paws2RescueChecker._parse_term_names({}, "sex", [17])
-        # Without _embed, returns empty string
-        assert names == ""
+DETAIL = """
+<main>
+  <p><strong>Name:</strong> Barky</p>
+  <p><strong>Gender:</strong> Male</p>
+  <p><strong>Age: approx.</strong> 2 Years old</p>
+  <p><strong>DOB approx.</strong> 10/2024</p>
+</main>
+"""
 
 
 class TestParse:
-    def test_empty(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        assert c.parse("[]") == []
+    def test_empty_listing(self, tmp_path):
+        assert checker(tmp_path).parse("<ul data-dogs></ul>") == []
 
-    def test_parses_api_dog(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        # Simulate an API response item with _embed
-        dog_data = {
-            "title": {"rendered": "Bella (Cat Friendly)"},
-            "link": "https://paws2rescue.com/dog/bella/",
-            "_embedded": {
-                "wp:term": [
-                    [{"taxonomy": "sex", "name": "Good Girl", "id": 17, "slug": "female"}],
-                    [{"taxonomy": "size", "name": "Small", "id": 18, "slug": "small"}],
-                    [{"taxonomy": "location", "name": "Romania", "id": 15, "slug": "romania"}],
-                ]
-            },
-        }
-        result = c._parse_single(dog_data)
-        assert result is not None
-        assert result.name == "Bella (Cat Friendly)"
-        assert result.gender == "Female"
-        assert result.location == "Romania"
-        assert result.url == "https://paws2rescue.com/dog/bella/"
+    def test_parses_card(self, tmp_path):
+        dogs = checker(tmp_path).parse(LISTING)
+        assert len(dogs) == 1  # reserved Eva is dropped
+        dog = dogs[0]
+        assert dog.name == "Barky"
+        assert dog.gender == "Male"
+        assert dog.location == "Romania"
+        assert dog.breed == ""
+        assert dog.age == ""
+        assert dog.status == "Available"
+        assert dog.url == "https://paws2rescue.com/dog/barky/"
+        assert dog.photo_url == "/media/lib/barky.webp"
 
-    def test_filters_male_dogs(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        dog_data = {
-            "title": {"rendered": "Rex"},
-            "link": "https://paws2rescue.com/dog/rex/",
-            "_embedded": {
-                "wp:term": [
-                    [{"taxonomy": "sex", "name": "Good Boy", "id": 16, "slug": "male"}],
-                    [{"taxonomy": "size", "name": "Small", "id": 18, "slug": "small"}],
-                    [{"taxonomy": "location", "name": "Romania", "id": 15, "slug": "romania"}],
-                ]
-            },
-        }
-        # _parse_single returns male dogs (filtering happens in check())
-        result = c._parse_single(dog_data)
-        assert result is not None
-        assert result.gender == "Male"
+    def test_reserved_dog_skipped(self, tmp_path):
+        names = [d.name for d in checker(tmp_path).parse(LISTING)]
+        assert "Eva    Reserved" not in names
 
-    def test_filters_to_age_12_months_or_under(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        # Age filtering happens in check() via _age_months
-        assert c._age_months("7 Months") <= 12
-        assert c._age_months("2 Years") > 12
+    def test_available_soon_dog_skipped(self, tmp_path):
+        names = [d.name for d in checker(tmp_path).parse(LISTING)]
+        assert "Olive Available Soon" not in names
 
-    def test_multiple_sizes(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        dog_data = {
-            "title": {"rendered": "Yasya"},
-            "link": "https://paws2rescue.com/dog/yasya/",
-            "_embedded": {
-                "wp:term": [
-                    [{"taxonomy": "sex", "name": "Good Girl", "id": 17, "slug": "female"}],
-                    [
-                        {
-                            "taxonomy": "size",
-                            "name": "Small to Medium",
-                            "id": 30,
-                            "slug": "small-to-medium",
-                        },
-                        {
-                            "taxonomy": "size",
-                            "name": "Medium",
-                            "id": 19,
-                            "slug": "medium",
-                        },
-                    ],
-                    [{"taxonomy": "location", "name": "Scotland", "id": 33, "slug": "scotland"}],
-                ]
-            },
-        }
-        result = c._parse_single(dog_data)
-        assert result is not None
-        # Should contain all size names joined
-        assert "Small to Medium" in result.status
-        assert "Medium" in result.status
+    def test_missing_link_skipped(self, tmp_path):
+        html = '<ul data-dogs><li class="tile"><h2>No link</h2></li></ul>'
+        assert checker(tmp_path).parse(html) == []
 
-    def test_parse_detail_page(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        html = "<html><body><p>Name: Olive</p><p>Age: approx. 7 Months old</p></body></html>"
-        age, breed, photo_url = c._parse_detail(html)
-        assert age == "approx. 7 Months old"
+    def test_gender_normalisation(self, tmp_path):
+        assert Paws2RescueChecker._normalize_gender("Good Girl") == "Female"
+        assert Paws2RescueChecker._normalize_gender("Good Boy") == "Male"
+        assert Paws2RescueChecker._normalize_gender("") == ""
+
+
+class TestDetail:
+    def test_parse_detail_age(self, tmp_path):
+        age, breed, _ = checker(tmp_path)._parse_detail(DETAIL)
+        assert age == "2 Years"
         assert breed == ""
-        assert photo_url == ""
 
-    def test_parse_detail_page_with_breed(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        html = (
-            "<html><body>"
-            "<p>Name: Lola</p>"
-            "<p>Age: approx. 6 Months old</p>"
-            "<p>Breed: Shepherd Mix</p>"
-            "</body></html>"
-        )
-        age, breed, photo_url = c._parse_detail(html)
-        assert age == "approx. 6 Months old"
-        assert breed == "Shepherd Mix"
-        assert photo_url == ""
+    def test_parse_detail_breed(self, tmp_path):
+        html = "<p><strong>Breed:</strong> Labrador Cross</p>"
+        _, breed, _ = checker(tmp_path)._parse_detail(html)
+        assert breed == "Labrador Cross"
 
+    def test_parse_detail_half_year_age(self, tmp_path):
+        html = "<p><strong>Age: approx.</strong> 1\u00bd Years old</p>"
+        age, _, _ = checker(tmp_path)._parse_detail(html)
+        assert age == "1\u00bd Years"
 
-class TestStatusFiltering:
-    """Reserved / not-available dogs should be filtered out."""
+    def test_parse_detail_missing_age(self, tmp_path):
+        html = "<p><strong>Name:</strong> Elsie</p>"
+        age, breed, _ = checker(tmp_path)._parse_detail(html)
+        assert age == ""
+        assert breed == ""
 
-    def test_skips_reserved_dog(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        dog_data = {
-            "title": {"rendered": "Toto (Cat Friendly)   Reserved"},
-            "link": "https://paws2rescue.com/dog/toto/",
-        }
-        result = c._parse_single(dog_data)
-        assert result is None
+    def test_parse_detail_og_image(self, tmp_path):
+        html = '<meta property="og:image" content="https://x/dog.jpg">'
+        *_, photo = checker(tmp_path)._parse_detail(html)
+        assert photo == "https://x/dog.jpg"
 
-    def test_skips_soon_available_dog(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        dog_data = {
-            "title": {"rendered": "Dougal (Cat Friendly)   Soon Available"},
-            "link": "https://paws2rescue.com/dog/dougal/",
-        }
-        result = c._parse_single(dog_data)
-        assert result is None
-
-    def test_skips_available_soon_dog(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        dog_data = {
-            "title": {"rendered": "Olive (Cat Friendly)   Available Soon"},
-            "link": "https://paws2rescue.com/dog/olive/",
-        }
-        result = c._parse_single(dog_data)
-        assert result is None
-
-    def test_keeps_available_dog_with_senior_suffix(self, tmp_path):
-        """(Senior) suffix is an age indicator, not a status — keep it."""
-        c = Paws2RescueChecker(str(tmp_path))
-        dog_data = {
-            "title": {"rendered": "Luna   (Senior)"},
-            "link": "https://paws2rescue.com/dog/luna/",
-        }
-        result = c._parse_single(dog_data)
-        assert result is not None
-        assert result.name == "Luna   (Senior)"
-
-    def test_keeps_available_dog_no_suffix(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        dog_data = {
-            "title": {"rendered": "Bella (Cat Friendly)"},
-            "link": "https://paws2rescue.com/dog/bella/",
-        }
-        result = c._parse_single(dog_data)
-        assert result is not None
-        assert result.name == "Bella (Cat Friendly)"
+    def test_extract_from_profile(self, tmp_path):
+        fields = checker(tmp_path).extract_from_profile(DETAIL)
+        assert fields["age"] == "2 Years"
+        assert "breed" not in fields
 
 
-class TestPhotoUrl:
-    def test_extracts_from_listing_card_api_data(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        dog_data = {
-            "title": {"rendered": "Bella"},
-            "link": "https://paws2rescue.com/dog/bella/",
-            "_embedded": {
-                "wp:term": [
-                    [{"taxonomy": "sex", "name": "Good Girl", "id": 17, "slug": "female"}],
-                    [{"taxonomy": "size", "name": "Small", "id": 18, "slug": "small"}],
-                    [{"taxonomy": "location", "name": "Romania", "id": 15, "slug": "romania"}],
-                ]
-            },
-        }
-        result = c._parse_single(dog_data)
-        assert result is not None
-        assert result.photo_url == ""
+class TestGetAll:
+    def test_enriches_from_detail_pages(self, tmp_path, monkeypatch):
+        c = checker(tmp_path)
+        monkeypatch.setattr(c, "fetch", lambda: LISTING)
+        monkeypatch.setattr(c, "_fetch_detail", lambda url: DETAIL)
+        dogs = c.get_all()
+        assert len(dogs) == 1
+        assert dogs[0].age == "2 Years"
 
-    def test_extracts_from_featured_media(self, tmp_path):
-        c = Paws2RescueChecker(str(tmp_path))
-        dog_data = {
-            "title": {"rendered": "Bella"},
-            "link": "https://paws2rescue.com/dog/bella/",
-            "_embedded": {
-                "wp:term": [
-                    [{"taxonomy": "sex", "name": "Good Girl", "id": 17, "slug": "female"}],
-                    [{"taxonomy": "size", "name": "Small", "id": 18, "slug": "small"}],
-                    [{"taxonomy": "location", "name": "Romania", "id": 15, "slug": "romania"}],
-                ],
-                "wp:featuredmedia": [
-                    {"source_url": "https://paws2rescue.com/wp-content/uploads/2026/04/olive.jpg"}
-                ],
-            },
-        }
-        result = c._parse_single(dog_data)
-        assert result is not None
-        assert result.photo_url == "https://paws2rescue.com/wp-content/uploads/2026/04/olive.jpg"
+    def test_detail_failure_keeps_listing_data(self, tmp_path, monkeypatch):
+        c = checker(tmp_path)
+        monkeypatch.setattr(c, "fetch", lambda: LISTING)
+
+        def boom(url):
+            raise RuntimeError("nope")
+
+        monkeypatch.setattr(c, "_fetch_detail", boom)
+        dogs = c.get_all()
+        assert len(dogs) == 1
+        assert dogs[0].name == "Barky"
+        assert dogs[0].age == ""
+
+    def test_bypasses_distance_filter(self, tmp_path):
+        assert checker(tmp_path).bypass_distance_filter is True

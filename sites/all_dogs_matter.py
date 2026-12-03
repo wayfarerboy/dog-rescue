@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import re
+from typing import ClassVar
 
 import requests
 from bs4 import BeautifulSoup
 
 from .base import Dog, SiteChecker
+
+# Words the site uses on cards for dogs that are no longer available.
+_UNAVAILABLE_RE = re.compile(
+    r"adopt|adpt|reserved|home found|re-?homed", re.IGNORECASE
+)
 
 
 class AllDogsMatterChecker(SiteChecker):
@@ -15,6 +21,15 @@ class AllDogsMatterChecker(SiteChecker):
     data_file = "all-dogs-matter.txt"
 
     BASE_URL = "https://alldogsmatter.co.uk"
+
+    # The site returns 403 to requests' default user agent.
+    _HEADERS: ClassVar[dict[str, str]] = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0 Safari/537.36"
+        ),
+    }
 
     def _page_url(self, page_num: int) -> str:
         """Build the URL for a given page number."""
@@ -24,7 +39,9 @@ class AllDogsMatterChecker(SiteChecker):
 
     def _fetch_page(self, page_num: int) -> str:
         """Fetch HTML for a single paginated page."""
-        resp = requests.get(self._page_url(page_num), timeout=30)
+        resp = requests.get(
+            self._page_url(page_num), headers=self._HEADERS, timeout=30
+        )
         resp.raise_for_status()
         return resp.text
 
@@ -54,9 +71,10 @@ class AllDogsMatterChecker(SiteChecker):
             if not content:
                 continue
 
-            # Check all paragraphs for "adopted" or "reserved" — skip if found
+            # Skip adopted / reserved cards (the site also misspells
+            # "adopted" as "adpted" on some cards).
             paragraphs = [p.get_text(strip=True) for p in content.select("p")]
-            if any("adopted" in p.lower() or "reserved" in p.lower() for p in paragraphs):
+            if any(_UNAVAILABLE_RE.search(p) for p in paragraphs):
                 continue
             # Cards with no paragraph have no data to extract
             if not paragraphs:

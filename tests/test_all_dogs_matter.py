@@ -283,6 +283,14 @@ class TestParse:
         assert len(dogs) == 1
         assert dogs[0].name == "Available Dog"
 
+    def test_skips_misspelled_adopted(self, tmp_path):
+        html = '''<div class="grid-block card"><div class="block-content">
+          <h3><a href="https://x/king/">King</a></h3>
+          <p>I have been adpted!!</p>
+        </div></div>'''
+        c = AllDogsMatterChecker(str(tmp_path))
+        assert c.parse(html) == []
+
     def test_skips_reserved_case_insensitive(self, tmp_path):
         """Reserved filtering is case-insensitive."""
         html = """<div class="grid multiple-cards no-title">
