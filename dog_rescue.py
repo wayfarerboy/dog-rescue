@@ -10,6 +10,7 @@ Cron:   0 8 * * * cd /path/to/dog-rescue && python3 dog_rescue.py
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import subprocess
 import sys
@@ -114,7 +115,70 @@ def _regenerate_html() -> None:
         print(f"Warning: could not regenerate dogs.html: {exc}", file=sys.stderr)
 
 
+def _dirty_source_files() -> list[str]:
+    """Return uncommitted Python changes in the working tree.
+
+    Cron executes the working tree directly, so a half-edited scraper can
+    send a broken or partial email. Real runs therefore refuse to start
+    while Python sources are dirty; ``--dry-run`` is exempt.
+    """
+    try:
+        proc = subprocess.Popen(
+            ["git", "status", "--porcelain", "--", "*.py"],
+            cwd=SCRIPT_DIR,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        out, _ = proc.communicate(timeout=10)
+    except Exception:
+        return []
+    if proc.returncode != 0:
+        return []
+    return [line.rstrip() for line in out.splitlines() if line.strip()]
+
+
+@contextlib.contextmanager
+def _run_lock():
+    """Hold an exclusive lock so cron runs cannot overlap."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    lock_path = DATA_DIR / ".dog_rescue.lock"
+    with open(lock_path, "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def main(dry_run: bool = False) -> None:
+    if not dry_run:
+        dirty = _dirty_source_files()
+        if dirty:
+            print(
+                "Skipping run: Python sources have uncommitted changes "
+                "(cron would otherwise execute a half-edited tree):",
+                file=sys.stderr,
+            )
+            for line in dirty:
+                print(f"  {line}", file=sys.stderr)
+            return
+
+    with _run_lock() as acquired:
+        if not acquired:
+            print(
+                "Skipping run: another dog_rescue process holds the lock.",
+                file=sys.stderr,
+            )
+            return
+        _run(dry_run)
+
+
+def _run(dry_run: bool = False) -> None:
     env = load_env()
     searches = load_searches(env)
 

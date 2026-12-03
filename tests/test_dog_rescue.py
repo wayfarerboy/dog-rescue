@@ -509,3 +509,56 @@ class TestSecondSearch:
             assert (tmp_path / "second" / "all-dogs-matter.txt").exists()
         finally:
             stack.close()
+
+
+class TestCronSafety:
+    def test_dirty_sources_skip_real_run(self, tmp_path: Path, monkeypatch, capsys):
+        monkeypatch.setattr("dog_rescue.SCRIPT_DIR", tmp_path)
+        monkeypatch.setattr("dog_rescue.DATA_DIR", tmp_path)
+        (tmp_path / ".env").write_text("EMAIL=test@example.com\n")
+        monkeypatch.setattr(
+            "dog_rescue._dirty_source_files", lambda: [" M cli.py", "?? new.py"]
+        )
+
+        with patch("sites.all_dogs_matter.AllDogsMatterChecker.get_all") as get_all:
+            main()
+
+        assert not get_all.called
+        err = capsys.readouterr().err
+        assert "uncommitted changes" in err
+        assert "cli.py" in err
+
+    def test_dirty_sources_allowed_for_dry_run(self, tmp_path: Path, monkeypatch, capsys):
+        monkeypatch.setattr("dog_rescue.SCRIPT_DIR", tmp_path)
+        monkeypatch.setattr("dog_rescue.DATA_DIR", tmp_path)
+        (tmp_path / ".env").write_text("EMAIL=test@example.com\n")
+        monkeypatch.setattr("dog_rescue._dirty_source_files", lambda: [" M cli.py"])
+
+        stack = contextlib.ExitStack()
+        TestMain()._enter_all_checker_patches(stack, return_value=[])
+        try:
+            main(dry_run=True)
+        finally:
+            stack.close()
+
+        err = capsys.readouterr().err
+        assert "uncommitted changes" not in err
+        assert "none new" in err
+
+    def test_overlapping_run_skips_when_lock_held(self, tmp_path: Path, monkeypatch, capsys):
+        import fcntl
+
+        monkeypatch.setattr("dog_rescue.SCRIPT_DIR", tmp_path)
+        monkeypatch.setattr("dog_rescue.DATA_DIR", tmp_path)
+        (tmp_path / ".env").write_text("EMAIL=test@example.com\n")
+
+        with open(tmp_path / ".dog_rescue.lock", "w") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try:
+                with patch("sites.all_dogs_matter.AllDogsMatterChecker.get_all") as get_all:
+                    main()
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+        assert not get_all.called
+        assert "holds the lock" in capsys.readouterr().err
