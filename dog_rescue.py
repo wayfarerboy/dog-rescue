@@ -239,6 +239,16 @@ def _run_search(
         dogs = all_dogs
         parts: list[str] = []
 
+        # Never notify about dogs a rescue has already reserved.
+        if dogs:
+            before = len(dogs)
+            dogs = [
+                d for d in dogs if "reserved" not in (d.status or "").lower()
+            ]
+            removed = before - len(dogs)
+            if removed:
+                parts.append(f"—{removed} reserved")
+
         if (
             dogs
             and (

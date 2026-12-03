@@ -173,6 +173,49 @@ class TestMain:
         finally:
             stack.close()
 
+    def test_reserved_dogs_are_not_emailed(self, tmp_path: Path, monkeypatch, capsys):
+        monkeypatch.setattr("dog_rescue.SCRIPT_DIR", tmp_path)
+        monkeypatch.setattr("dog_rescue.DATA_DIR", tmp_path)
+        (tmp_path / ".env").write_text(
+            "EMAIL=test@example.com\nSMTP2GO_API_KEY=api-test\n"
+        )
+
+        available = Dog(
+            name="Bella", age="6 Months", gender="Female", breed="Spaniel",
+            url="https://example.org/bella", status="Available",
+        )
+        reserved = Dog(
+            name="Zelda", age="10 Months", gender="Female", breed="Labrador Cross",
+            url="https://example.org/zelda", status="Reserved",
+        )
+
+        stack = contextlib.ExitStack()
+        self._enter_all_checker_patches(stack, return_value=[])
+        stack.enter_context(
+            patch(
+                "sites.all_dogs_matter.AllDogsMatterChecker.get_all",
+                return_value=[available, reserved],
+            )
+        )
+        stack.enter_context(
+            patch(
+                "sites.all_dogs_matter.AllDogsMatterChecker.format_section",
+                return_value="=== Section ===",
+            )
+        )
+        stack.enter_context(patch("subprocess.run"))
+        mock_urlopen = stack.enter_context(
+            patch("urllib.request.urlopen", return_value=_FakeSMTP2GoResponse())
+        )
+        try:
+            main()
+            body = json.loads(mock_urlopen.call_args.args[0].data.decode())
+            assert "Zelda" not in body["text_body"]
+            err = capsys.readouterr().err
+            assert "2 listed —1 reserved → 1 matched (0 cached, 1 new)" in err
+        finally:
+            stack.close()
+
     def test_missing_smtp2go_api_key_exits(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr("dog_rescue.SCRIPT_DIR", tmp_path)
         monkeypatch.setattr("dog_rescue.DATA_DIR", tmp_path)

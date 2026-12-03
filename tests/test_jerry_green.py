@@ -116,7 +116,7 @@ class TestParse:
         assert [d.name for d in dogs] == ["Bella"]
         assert dogs[0].age == "1 years 2 months"
 
-    def test_large_breed_filtered(self, tmp_path):
+    def test_large_breed_kept(self, tmp_path):
         html = """
         <div class="card dog" id="dog-1">
           <a class="block-link" href="https://www.jerrygreendogs.org.uk/dogs/max/">
@@ -137,9 +137,10 @@ class TestParse:
         </div>
         """
         c = JerryGreenChecker(str(tmp_path))
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [d.name for d in dogs] == ["Max"]
 
-    def test_medium_breed_filtered(self, tmp_path):
+    def test_medium_breed_kept(self, tmp_path):
         html = """
         <div class="card dog" id="dog-1">
           <a class="block-link" href="https://www.jerrygreendogs.org.uk/dogs/luna/">
@@ -160,7 +161,8 @@ class TestParse:
         </div>
         """
         c = JerryGreenChecker(str(tmp_path))
-        assert c.parse(html) == []
+        dogs = c.parse(html)
+        assert [d.name for d in dogs] == ["Luna"]
 
     def test_multiple_cards_mixed(self, tmp_path):
         html = """
@@ -257,8 +259,34 @@ class TestParse:
         assert dogs[0].photo_url == ""
         assert dogs[0].status == ""
 
+    def test_male_large_labrador_kept(self, tmp_path):
+        html = """
+        <div class="card dog" id="dog-1">
+          <a class="block-link" href="https://www.jerrygreendogs.org.uk/dogs/lab/">
+            <div class="card__body">
+              <h2 class="card__title"><span>Lab</span></h2>
+              <div class="card__excerpt">
+                <ul class="details">
+                  <li class="breed">Labrador</li>
+                  <li class="age">2 years 0 months</li>
+                  <li class="sex">Male</li>
+                </ul>
+              </div>
+            </div>
+            <div class="card__attributes">
+              <ul class="tick-list"><li>Large breed</li></ul>
+            </div>
+          </a>
+        </div>
+        """
+        c = JerryGreenChecker(str(tmp_path))
+        dogs = c.parse(html)
+        assert len(dogs) == 1
+        assert dogs[0].breed == "Labrador"
+        assert dogs[0].gender == "Male"
+
     def test_no_size_tag_passes(self, tmp_path):
-        """Dogs without explicit size tag still pass the filter."""
+        """Dogs without an explicit size tag are kept."""
         html = """
         <div class="card dog" id="dog-1">
           <a class="block-link" href="https://www.jerrygreendogs.org.uk/dogs/unknown/">

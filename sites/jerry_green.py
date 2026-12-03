@@ -72,14 +72,10 @@ class JerryGreenChecker(SiteChecker):
             age = self._text(card, ".details .age")
             sex = self._text(card, ".details .sex")
             status = self._status(card)
-            size = self._size(card)
             link = self._profile_link(card)
             photo_url = self._photo_url(card)
 
-            # Gender/age criteria belong to the search profiles; keep the
-            # legacy size restriction for this site.
-            if size not in ("Small", ""):
-                continue
+            # Gender/age/size criteria belong to the search profiles.
 
             dogs.append(
                 Dog(
@@ -115,19 +111,6 @@ class JerryGreenChecker(SiteChecker):
         if "Available" in text:
             return "Available"
         return text
-
-    @staticmethod
-    def _size(card) -> str:
-        """Extract size tag from the attributes tick-list."""
-        for li in card.select(".card__attributes .tick-list li"):
-            text = li.get_text(strip=True)
-            if "small breed" in text.lower():
-                return "Small"
-            if "medium breed" in text.lower():
-                return "Medium"
-            if "large breed" in text.lower():
-                return "Large"
-        return ""
 
     def _profile_link(self, card) -> str:
         el = card.select_one("a.block-link")
