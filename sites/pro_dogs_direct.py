@@ -14,6 +14,15 @@ class ProDogsDirectChecker(SiteChecker):
 
     URL = "https://prodogsdirect.org.uk/dogs-for-adoption/"
 
+    # Feed categories that are not dog listings: intro/sticky posts and
+    # fundraising appeals ("Our Big Christmas Auction is Live!") share the
+    # listing page and have no age/gender, so they would otherwise slip
+    # through every search filter.
+    SKIP_CATEGORIES = {
+        "category-not-ready-for-adoption",
+        "category-please-help",
+    }
+
     def fetch(self) -> str:
         resp = requests.get(self.URL, timeout=30)
         resp.raise_for_status()
@@ -24,8 +33,8 @@ class ProDogsDirectChecker(SiteChecker):
         dogs: list[Dog] = []
 
         for article in soup.select("article.post"):
-            # Skip the sticky intro post (not a dog listing)
-            if "category-not-ready-for-adoption" in article.get("class", []):
+            # Skip posts that are not dog listings
+            if self.SKIP_CATEGORIES & set(article.get("class", [])):
                 continue
 
             name = self._parse_name(article)

@@ -240,6 +240,22 @@ class TestParse:
             == "https://prodogsdirect.org.uk/wp-content/uploads/2026/07/Luna7-520x650.jpg"
         )
 
+    def test_fundraising_post_filtered(self, tmp_path):
+        html = """
+        <article class="post category-please-help">
+          <h2 class="entry-title">
+            <a href="https://prodogsdirect.org.uk/christmas-auction/">
+              Our Big Christmas Auction is Live!
+            </a>
+          </h2>
+          <div class="entry-summary">
+            <p>Grab your perfect Christmas gifts and bid on our Auction now!</p>
+          </div>
+        </article>
+        """
+        c = ProDogsDirectChecker(str(tmp_path))
+        assert c.parse(html) == []
+
     def test_applications_closed_dog_filtered(self, tmp_path):
         html = """
         <article class="post category-applications-closed">
