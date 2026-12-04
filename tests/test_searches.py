@@ -67,9 +67,15 @@ class TestLoadSearches:
         assert search.name == "main"
         assert search.recipient == "me@example.com"
         assert search.gender is None
-        assert search.max_age_months is None
+        assert search.max_age_months == 18
+        assert search.max_age_exclusive is True
         assert search.max_size == "medium"
         assert search.active_only is True
+
+    def test_max_age_override(self):
+        search = load_searches({"EMAIL": "me@example.com", "MAX_AGE_MONTHS": "6"})[0]
+        assert search.max_age_months == 6
+        assert search.max_age_exclusive is True
 
     def test_second_search_from_env(self):
         searches = load_searches(
@@ -174,6 +180,20 @@ class TestSelect:
         result, _ = search.select(dogs)
         assert [d.name for d in result] == ["Four", "Five"]
 
+    def test_exclusive_18_month_ceiling(self):
+        search = Search(
+            name="main", recipient="a@b", max_age_months=18, max_age_exclusive=True
+        )
+        dogs = [
+            _dog(name="Five", age="5 Months"),
+            _dog(name="Seventeen", age="17 Months"),
+            _dog(name="Eighteen", age="18 Months"),
+            _dog(name="Adult", age="2 Years"),
+        ]
+        result, parts = search.select(dogs)
+        assert [d.name for d in result] == ["Five", "Seventeen"]
+        assert parts == ["—2 age"]
+
     def test_paired_gender_matches_either_side(self):
         search = Search(name="main", recipient="a@b", gender="Female")
         dogs = [_dog(name="Pair", gender="Male & Female")]
@@ -246,10 +266,15 @@ class TestPresentation:
 
     def test_label_for_main_search(self):
         search = Search(
-            name="main", recipient="a@b", max_size="medium", max_distance_miles=150
+            name="main",
+            recipient="a@b",
+            max_age_months=18,
+            max_age_exclusive=True,
+            max_size="medium",
+            max_distance_miles=150,
         )
         assert search.criteria_label() == (
-            "any gender · medium or smaller · within 150 mi of Worcester"
+            "any gender · under 18 months · medium or smaller · within 150 mi of Worcester"
         )
 
     def test_cache_path_uses_profile_dir(self):

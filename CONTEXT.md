@@ -21,9 +21,9 @@ See `docs/adr/` for architectural decisions (e.g. **ADR-0001** ignored-dog track
 ## Additional decisions
 
 - **Age bounds** — `max_age_months` is inclusive by default; the primary
-  profile sets `max_age_exclusive` so exactly-12-month dogs (Dogs Trust
-  "1 Year Old") do not match "under 1 year". The second profile's 60-month
-  ceiling stays inclusive.
+  profile sets `max_age_exclusive` so exactly-18-month dogs do not match
+  "under 18 months" (`MAX_AGE_MONTHS`, default 18). The second profile's
+  60-month ceiling stays inclusive.
 - **Size class from breed text** — `Dog` has no size field, so size is inferred
   from the free-text breed (`filters.py::breed_size`): longest matching keyword
   wins (ties go to the smaller class), e.g. "miniature dachshund" beats

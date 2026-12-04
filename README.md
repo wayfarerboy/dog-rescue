@@ -64,6 +64,7 @@ cp .env.example .env   # edit with your email, SMTP2Go key + Google Maps API key
 | `SUBJECT` | Email subject line |
 | `GOOGLE_MAPS_API_KEY` | Google Maps Distance Matrix API key |
 | `MAX_DISTANCE_MILES` | Max driving distance from Worcester (default: 120) |
+| `MAX_AGE_MONTHS` | Age ceiling for the primary search, exclusive (default: 18) |
 | `MAX_SIZE` | Largest acceptable dog size (`small`, `medium`, `large`, `giant`, `any`; default: `medium`) — classified from the listed breed |
 | `SECOND_EMAIL` | Optional second recipient — enables a second search |
 | `SECOND_ORIGIN` | Address the second search measures from (default: `BB11 4RL, UK`) |
@@ -96,9 +97,9 @@ uv run python dog_rescue.py
 ```
 
 Fetches all sites live, filters by distance, caches results in `data/`,
-and emails new dogs. The primary search takes any gender, any age, and any dog
-medium-sized or smaller (`MAX_SIZE`). Dogs from centers beyond
-`MAX_DISTANCE_MILES` are excluded.
+and emails new dogs. The primary search takes any gender, any dog under
+`MAX_AGE_MONTHS` (18 by default) that is medium-sized or smaller (`MAX_SIZE`).
+Dogs from centers beyond `MAX_DISTANCE_MILES` are excluded.
 Site checkers fetch broadly (all genders, and ages wide enough for any profile) —
 gender, age, breed and size criteria are applied per search, not per site.
 If `SECOND_EMAIL` is set, a second search runs over the same fetched data with
