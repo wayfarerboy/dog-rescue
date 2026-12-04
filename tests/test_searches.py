@@ -66,7 +66,7 @@ class TestLoadSearches:
         search = searches[0]
         assert search.name == "main"
         assert search.recipient == "me@example.com"
-        assert search.gender is None
+        assert search.gender == "Female"
         assert search.max_age_months == 18
         assert search.max_age_exclusive is True
         assert search.max_size == "medium"
@@ -76,6 +76,14 @@ class TestLoadSearches:
         search = load_searches({"EMAIL": "me@example.com", "MAX_AGE_MONTHS": "6"})[0]
         assert search.max_age_months == 6
         assert search.max_age_exclusive is True
+
+    def test_gender_override(self):
+        main = load_searches({"EMAIL": "me@example.com"})[0]
+        assert main.gender == "Female"
+        any_gender = load_searches({"EMAIL": "me@example.com", "GENDER": "any"})[0]
+        assert any_gender.gender is None
+        male = load_searches({"EMAIL": "me@example.com", "GENDER": "Male"})[0]
+        assert male.gender == "Male"
 
     def test_second_search_from_env(self):
         searches = load_searches(
@@ -268,13 +276,14 @@ class TestPresentation:
         search = Search(
             name="main",
             recipient="a@b",
+            gender="Female",
             max_age_months=18,
             max_age_exclusive=True,
             max_size="medium",
             max_distance_miles=150,
         )
         assert search.criteria_label() == (
-            "any gender · under 18 months · medium or smaller · within 150 mi of Worcester"
+            "Female · under 18 months · medium or smaller · within 150 mi of Worcester"
         )
 
     def test_cache_path_uses_profile_dir(self):

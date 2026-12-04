@@ -1,9 +1,9 @@
 """Search profiles — each recipient gets their own breed/age/distance criteria.
 
 The primary search is configured with the legacy `EMAIL` / `MAX_DISTANCE_MILES`
-/ `MAX_AGE_MONTHS` / `MAX_SIZE` variables — it looks for any gender, strictly
-under `MAX_AGE_MONTHS` (18 by default), at most `MAX_SIZE` (medium by default).
-An optional second search is configured with `SECOND_*` variables, gets its own
+/ `MAX_AGE_MONTHS` / `MAX_SIZE` variables — it looks for females (see `GENDER`),
+strictly under `MAX_AGE_MONTHS` (18 by default), at most `MAX_SIZE` (medium by
+default). An optional second search is configured with `SECOND_*` variables, gets its own
 cache directory (so "new" means new *to that recipient*) and its own origin for
 distance / drive-time filtering.
 
@@ -253,6 +253,7 @@ def load_searches(env: dict[str, str]) -> list[Search]:
                 subject=env.get("SUBJECT", "").strip() or DEFAULT_SUBJECT,
                 origin=WORCESTER_ORIGIN,
                 origin_label=DEFAULT_ORIGIN_LABEL,
+                gender=_gender(env.get("GENDER", "Female")),
                 max_age_months=_int(env.get("MAX_AGE_MONTHS"), 18),
                 max_age_exclusive=True,
                 max_size=_size(env.get("MAX_SIZE"), "medium"),
