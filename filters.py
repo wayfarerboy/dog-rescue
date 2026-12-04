@@ -1,4 +1,4 @@
-"""Shared filters for dog results — age, gender, distance.
+"""Shared filters for dog results — age, gender, size, distance.
 
 Usage:
     from filters import filter_dogs_by_age, filter_dogs_by_gender
@@ -100,8 +100,168 @@ def parse_age_months(age_str: str) -> int | None:
 
 
 # ---------------------------------------------------------------------------
+# size classification
+# ---------------------------------------------------------------------------
+
+SIZE_ORDER = {"small": 0, "medium": 1, "large": 2, "giant": 3}
+
+# Free-text breed -> UK Kennel Club-ish size class. Matching takes the
+# *longest* keyword found, so "miniature dachshund" (small) beats "dachshund",
+# "french bulldog" (small) beats "bulldog", and "staffordshire bull terrier"
+# (medium) beats "terrier". Breeds with no keyword are unknown, not small.
+BREED_SIZE_KEYWORDS: dict[str, str] = {
+    # ── giant (>45kg) ──────────────────────────────────────────────
+    "mastiff": "giant",
+    "presa": "giant",
+    "corso": "giant",
+    "great dane": "giant",
+    "newfoundland": "giant",
+    "saint bernard": "giant",
+    "st bernard": "giant",
+    "st. bernard": "giant",
+    "leonberger": "giant",
+    "bernese": "giant",
+    "pyrenean": "giant",
+    "great pyrenees": "giant",
+    "wolfhound": "giant",
+    "deerhound": "giant",
+    "anatolian": "giant",
+    "akita": "giant",
+    "malamute": "giant",
+    "rottweiler": "giant",
+    "bloodhound": "giant",
+    "borzoi": "giant",
+    # ── large (25-45kg) ────────────────────────────────────────────
+    "labrador": "large",
+    "retriever": "large",
+    "golden": "large",
+    "labradoodle": "large",
+    "goldendoodle": "large",
+    "german shepherd": "large",
+    "alsatian": "large",
+    "gsd": "large",
+    "husky": "large",
+    "samoyed": "large",
+    "boxer": "large",
+    "doberman": "large",
+    "dobermann": "large",
+    "ridgeback": "large",
+    "weimaraner": "large",
+    "vizsla": "large",
+    "pointer": "large",
+    "setter": "large",
+    "greyhound": "large",
+    "lurcher": "large",
+    "saluki": "large",
+    "dalmatian": "large",
+    "chow": "large",
+    "rough collie": "large",
+    "collie": "large",
+    "old english sheepdog": "large",
+    "sheepdog": "large",
+    "poodle": "large",
+    # ── medium (10-25kg) ───────────────────────────────────────────
+    "staffordshire bull terrier": "medium",
+    "staffie": "medium",
+    "bull terrier": "medium",
+    "bully": "medium",
+    "border collie": "medium",
+    "bearded collie": "medium",
+    "australian shepherd": "medium",
+    "aussie": "medium",
+    "kelpie": "medium",
+    "heeler": "medium",
+    "beagle": "medium",
+    "harrier": "medium",
+    "hound": "medium",
+    "whippet": "medium",
+    "corgi": "medium",
+    "bulldog": "medium",
+    "spaniel": "medium",
+    "sprocker": "medium",
+    "springador": "medium",
+    "springerdor": "medium",
+    "cockapoo": "medium",
+    "cocker": "medium",
+    "schnauzer": "medium",
+    "terrier": "medium",
+    "sproodle": "medium",
+    "shiba": "medium",
+    # ── small (<10kg) ──────────────────────────────────────────────
+    "cavalier king charles spaniel": "small",
+    "king charles spaniel": "small",
+    "miniature schnauzer": "small",
+    "miniature poodle": "small",
+    "miniature dachshund": "small",
+    "french bulldog": "small",
+    "shetland sheepdog": "small",
+    "west highland terrier": "small",
+    "jack russell": "small",
+    "yorkshire terrier": "small",
+    "border terrier": "small",
+    "dachshund": "small",
+    "chihuahua": "small",
+    "pomeranian": "small",
+    "shih tzu": "small",
+    "cavapoo": "small",
+    "boston": "small",
+    "toy poodle": "small",
+    "bichon": "small",
+    "maltese": "small",
+    "lhasa": "small",
+    "papillon": "small",
+    "shetland": "small",
+    "sheltie": "small",
+    "yorkie": "small",
+    "pug": "small",
+}
+
+
+def breed_size(breed: str) -> str | None:
+    """Best-effort size class for a free-text breed.
+
+    Returns ``"small"`` / ``"medium"`` / ``"large"`` / ``"giant"``, or
+    ``None`` when the breed is blank or unrecognised (mixed breeds, crosses,
+    "Unknown").
+    """
+    text = (breed or "").lower()
+    if not text.strip():
+        return None
+    best_keyword = ""
+    best_size: str | None = None
+    for keyword, size in BREED_SIZE_KEYWORDS.items():
+        if keyword not in text:
+            continue
+        if len(keyword) > len(best_keyword) or (
+            len(keyword) == len(best_keyword)
+            and best_size is not None
+            and SIZE_ORDER[size] < SIZE_ORDER[best_size]
+        ):
+            best_keyword = keyword
+            best_size = size
+    return best_size
+
+
+# ---------------------------------------------------------------------------
 # filters
 # ---------------------------------------------------------------------------
+
+def filter_dogs_by_size(
+    dogs: list[Dog],
+    max_size: str,
+) -> list[Dog]:
+    """Keep only dogs whose breed is at most `max_size`.
+
+    Dogs whose breed cannot be classified are kept (conservative — don't hide
+    a dog just because we can't tell how big it is).
+    """
+    ceiling = SIZE_ORDER[max_size]
+    result: list[Dog] = []
+    for dog in dogs:
+        size = breed_size(dog.breed)
+        if size is None or SIZE_ORDER[size] <= ceiling:
+            result.append(dog)
+    return result
 
 def filter_dogs_by_age(
     dogs: list[Dog],

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from distance_lookup import DistanceLookup, filter_dogs_by_drive
-from filters import parse_age_months
+from filters import breed_size, parse_age_months
 from searches import (
     Search,
     load_cached_urls,
@@ -34,6 +34,31 @@ class TestAgeParsing:
         assert parse_age_months("unknown") is None
 
 
+class TestBreedSize:
+    def test_blank_and_unknown_are_unclassified(self):
+        assert breed_size("") is None
+        assert breed_size("Unknown") is None
+        assert breed_size("Mixed Breed") is None
+        assert breed_size("Crossbreed") is None
+
+    def test_specific_breed_beats_generic_keyword(self):
+        assert breed_size("French Bulldog Cross") == "small"
+        assert breed_size("Staffordshire Bull Terrier") == "medium"
+        assert breed_size("Miniature Schnauzer") == "small"
+        assert breed_size("Shetland Sheepdog") == "small"
+
+    def test_longest_keyword_wins(self):
+        assert breed_size("Mastiff Cross") == "giant"
+        assert breed_size("German Shepherd Dog, Crossbreed - Medium Cross") == "large"
+
+    def test_tie_prefers_the_smaller_breed(self):
+        # "bichon" and "poodle" are the same length; the cross is small.
+        assert breed_size("Bichon Frise x Poodle") == "small"
+
+    def test_case_insensitive(self):
+        assert breed_size("labrador RETRIEVER") == "large"
+
+
 class TestLoadSearches:
     def test_primary_only(self):
         searches = load_searches({"EMAIL": "me@example.com"})
@@ -41,9 +66,9 @@ class TestLoadSearches:
         search = searches[0]
         assert search.name == "main"
         assert search.recipient == "me@example.com"
-        assert search.gender == "Female"
-        assert search.max_age_months == 12
-        assert search.max_age_exclusive is True
+        assert search.gender is None
+        assert search.max_age_months is None
+        assert search.max_size == "medium"
         assert search.active_only is True
 
     def test_second_search_from_env(self):
@@ -78,6 +103,14 @@ class TestLoadSearches:
     def test_missing_max_distance_means_no_distance_filter(self):
         search = load_searches({"EMAIL": "me@example.com"})[0]
         assert search.max_distance_miles is None
+
+    def test_max_size_override_and_any(self):
+        small = load_searches({"EMAIL": "me@example.com", "MAX_SIZE": "small"})[0]
+        assert small.max_size == "small"
+        any_size = load_searches({"EMAIL": "me@example.com", "MAX_SIZE": "any"})[0]
+        assert any_size.max_size is None
+        junk = load_searches({"EMAIL": "me@example.com", "MAX_SIZE": "nonsense"})[0]
+        assert junk.max_size == "medium"
 
     def test_invalid_max_distance_falls_back_to_default(self):
         search = load_searches(
@@ -166,6 +199,36 @@ class TestSelect:
         assert [d.name for d in result] == ["Bella", "Cross"]
         assert parts == ["—2 breed"]
 
+    def test_max_size_medium_drops_large_and_giant(self):
+        search = Search(name="main", recipient="a@b", max_size="medium")
+        dogs = [
+            _dog(name="Tiny", breed="Chihuahua"),
+            _dog(name="Staffie", breed="Staffordshire Bull Terrier"),
+            _dog(name="Lab", breed="Labrador Retriever"),
+            _dog(name="Mastiff", breed="Mastiff Cross"),
+        ]
+        result, parts = search.select(dogs)
+        assert [d.name for d in result] == ["Tiny", "Staffie"]
+        assert parts == ["—2 size"]
+
+    def test_size_unknown_breeds_are_kept(self):
+        search = Search(name="main", recipient="a@b", max_size="medium")
+        dogs = [_dog(name="Mix", breed="Mixed Breed"), _dog(name="Blank", breed="")]
+        result, parts = search.select(dogs)
+        assert len(result) == 2
+        assert parts == []
+
+    def test_small_ceiling_drops_medium(self):
+        search = Search(name="main", recipient="a@b", max_size="small")
+        dogs = [_dog(name="Pug", breed="Pug"), _dog(name="Beagle", breed="Beagle")]
+        result, _ = search.select(dogs)
+        assert [d.name for d in result] == ["Pug"]
+
+    def test_no_size_ceiling_keeps_everything(self):
+        search = Search(name="second", recipient="a@b")
+        result, _ = search.select([_dog(breed="Mastiff")])
+        assert len(result) == 1
+
 
 class TestPresentation:
     def test_label_for_second_search(self):
@@ -179,6 +242,14 @@ class TestPresentation:
         )
         assert search.criteria_label() == (
             "Labrador · any gender · under 1 year · within 2h of BB11 4RL"
+        )
+
+    def test_label_for_main_search(self):
+        search = Search(
+            name="main", recipient="a@b", max_size="medium", max_distance_miles=150
+        )
+        assert search.criteria_label() == (
+            "any gender · medium or smaller · within 150 mi of Worcester"
         )
 
     def test_cache_path_uses_profile_dir(self):

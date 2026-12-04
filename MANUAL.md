@@ -136,4 +136,4 @@ its URL changes, or if you remove it via **Manage Ignored (4 → 2)**.
 
 Settings live in `.env` (see `.env.example`). `./dogs` reads them
 automatically. Key variables: `EMAIL`, `SUBJECT`, `GOOGLE_MAPS_API_KEY`,
-`MAX_DISTANCE_MILES`.
+`MAX_DISTANCE_MILES`, `MAX_SIZE` (largest dog size — `medium` by default).

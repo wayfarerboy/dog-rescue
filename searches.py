@@ -1,9 +1,10 @@
 """Search profiles — each recipient gets their own breed/age/distance criteria.
 
 The primary search is configured with the legacy `EMAIL` / `MAX_DISTANCE_MILES`
-variables. An optional second search is configured with `SECOND_*` variables,
-gets its own cache directory (so "new" means new *to that recipient*) and its
-own origin for distance / drive-time filtering.
+/ `MAX_SIZE` variables — it looks for any gender, any age, at most `MAX_SIZE`
+(medium by default). An optional second search is configured with `SECOND_*`
+variables, gets its own cache directory (so "new" means new *to that recipient*)
+and its own origin for distance / drive-time filtering.
 
 Usage:
     from searches import load_searches
@@ -18,7 +19,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from filters import parse_age_months
+from filters import SIZE_ORDER, breed_size, parse_age_months
 from sites.base import Dog
 
 WORCESTER_ORIGIN = "224 Bath Road, Worcester WR5 3ER"
@@ -44,6 +45,7 @@ class Search:
     max_age_months: int | None = None
     max_age_exclusive: bool = False   # True = strictly under max_age_months
     breed_keywords: tuple[str, ...] = ()
+    max_size: str | None = None        # "small"/"medium"/... = at most that
     max_distance_miles: float | None = None
     max_drive_minutes: float | None = None
     cache_dir: str | None = None       # None = main data/ cache files
@@ -54,10 +56,10 @@ class Search:
     # ── filtering ───────────────────────────────────────────────────
 
     def select(self, dogs: list[Dog]) -> tuple[list[Dog], list[str]]:
-        """Apply gender, age and breed criteria.
+        """Apply gender, age, breed and size criteria.
 
         Returns the surviving dogs plus short removal labels for logging,
-        e.g. ``["—3 gender", "—8 age", "—2 breed"]``.
+        e.g. ``["—3 gender", "—8 age", "—2 breed", "—5 size"]``.
         """
         parts: list[str] = []
         result = dogs
@@ -88,6 +90,13 @@ class Search:
             if removed:
                 parts.append(f"—{removed} breed")
 
+        if self.max_size:
+            before = len(result)
+            result = [d for d in result if self._size_matches(d.breed)]
+            removed = before - len(result)
+            if removed:
+                parts.append(f"—{removed} size")
+
         return result, parts
 
     def _age_matches(self, age: str) -> bool:
@@ -105,6 +114,12 @@ class Search:
     def _breed_matches(self, breed: str) -> bool:
         text = (breed or "").lower()
         return any(keyword in text for keyword in self.breed_keywords)
+
+    def _size_matches(self, breed: str) -> bool:
+        size = breed_size(breed)
+        if size is None:
+            return True  # unknown size: keep, same rule as unknown age
+        return SIZE_ORDER[size] <= SIZE_ORDER[self.max_size]
 
     # ── presentation ───────────────────────────────────────────────
 
@@ -126,6 +141,8 @@ class Search:
                 bits.append(f"up to {self.max_age_months} months")
         elif self.min_age_months:
             bits.append(f"from {self.min_age_months} months")
+        if self.max_size:
+            bits.append(f"{self.max_size} or smaller")
         if self.max_drive_minutes is not None:
             bits.append(f"within {_hours(self.max_drive_minutes)} of {self.origin_label}")
         elif self.max_distance_miles is not None:
@@ -201,6 +218,20 @@ def _keywords(value: str | None) -> tuple[str, ...]:
     return tuple(k.strip().lower() for k in value.split(",") if k.strip())
 
 
+def _size(value: str | None, default: str | None = None) -> str | None:
+    """Parse a size ceiling (``small``/``medium``/``large``/``giant``).
+
+    ``any`` disables the size filter; anything unrecognised falls back to
+    `default`.
+    """
+    text = (value or "").strip().lower()
+    if text in SIZE_ORDER:
+        return text
+    if text == "any":
+        return None
+    return default
+
+
 def load_searches(env: dict[str, str]) -> list[Search]:
     """Build search profiles from .env values.
 
@@ -219,9 +250,7 @@ def load_searches(env: dict[str, str]) -> list[Search]:
                 subject=env.get("SUBJECT", "").strip() or DEFAULT_SUBJECT,
                 origin=WORCESTER_ORIGIN,
                 origin_label=DEFAULT_ORIGIN_LABEL,
-                gender="Female",
-                max_age_months=12,
-                max_age_exclusive=True,
+                max_size=_size(env.get("MAX_SIZE"), "medium"),
                 max_distance_miles=(
                     _float(max_miles, 120.0) if max_miles.strip() else None
                 ),
@@ -251,6 +280,7 @@ def load_searches(env: dict[str, str]) -> list[Search]:
                     DEFAULT_SECOND_MAX_AGE_MONTHS,
                 ),
                 breed_keywords=_keywords(env.get("SECOND_BREED", "")),
+                max_size=_size(env.get("SECOND_MAX_SIZE")),
                 max_distance_miles=_float(env.get("SECOND_MAX_DISTANCE_MILES")),
                 max_drive_minutes=_float(
                     env.get("SECOND_MAX_DRIVE_MINUTES"),

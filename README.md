@@ -64,6 +64,7 @@ cp .env.example .env   # edit with your email, SMTP2Go key + Google Maps API key
 | `SUBJECT` | Email subject line |
 | `GOOGLE_MAPS_API_KEY` | Google Maps Distance Matrix API key |
 | `MAX_DISTANCE_MILES` | Max driving distance from Worcester (default: 120) |
+| `MAX_SIZE` | Largest acceptable dog size (`small`, `medium`, `large`, `giant`, `any`; default: `medium`) — classified from the listed breed |
 | `SECOND_EMAIL` | Optional second recipient — enables a second search |
 | `SECOND_ORIGIN` | Address the second search measures from (default: `BB11 4RL, UK`) |
 | `SECOND_MAX_DRIVE_MINUTES` | Max driving time in minutes for the second search (default: 120) |
@@ -73,6 +74,7 @@ cp .env.example .env   # edit with your email, SMTP2Go key + Google Maps API key
 | `SECOND_MAX_AGE_MONTHS` | Max age in months for the second search (default: 12) |
 | `SECOND_MAX_DISTANCE_MILES` | Optional distance limit (miles) instead of drive time |
 | `SECOND_CACHE_DIR` | Cache subdirectory for the second search (default: `second`) |
+| `SECOND_MAX_SIZE` | Optional size ceiling for the second search (default: no size filter) |
 | `SMTP2GO_API_KEY` | SMTP2Go API key used to send notifications |
 | `SMTP2GO_SENDER` | Optional sender address (defaults to the primary recipient) |
 
@@ -94,9 +96,11 @@ uv run python dog_rescue.py
 ```
 
 Fetches all sites live, filters by distance, caches results in `data/`,
-and emails new dogs. Dogs from centers beyond `MAX_DISTANCE_MILES` are excluded.
+and emails new dogs. The primary search takes any gender, any age, and any dog
+medium-sized or smaller (`MAX_SIZE`). Dogs from centers beyond
+`MAX_DISTANCE_MILES` are excluded.
 Site checkers fetch broadly (all genders, and ages wide enough for any profile) —
-gender, age and breed criteria are applied per search, not per site.
+gender, age, breed and size criteria are applied per search, not per site.
 If `SECOND_EMAIL` is set, a second search runs over the same fetched data with
 its own origin, criteria, cache (`data/<SECOND_CACHE_DIR>/`) and email — so each
 recipient only sees dogs that are new to them.

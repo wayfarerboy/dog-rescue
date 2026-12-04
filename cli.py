@@ -627,6 +627,7 @@ def _env_info() -> None:
         print(f"  2nd email:   {second} ({env.get('SECOND_ORIGIN', 'BB11 4RL')})")
     print(f"  API key:     {'✓ set' if env.get('GOOGLE_MAPS_API_KEY') else '✗ not set'}")
     print(f"  Max dist:    {env.get('MAX_DISTANCE_MILES', 'default 120')} mi")
+    print(f"  Max size:    {env.get('MAX_SIZE', 'default medium')}")
     print()
 
     # Data file stats
