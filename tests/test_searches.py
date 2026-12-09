@@ -72,6 +72,20 @@ class TestLoadSearches:
         assert search.max_size == "medium"
         assert search.active_only is True
 
+    def test_second_search_age_any_disables_the_ceiling(self):
+        second = load_searches(
+            {"EMAIL": "me@example.com", "SECOND_EMAIL": "p@example.com",
+             "SECOND_MAX_AGE_MONTHS": "any"}
+        )[1]
+        assert second.max_age_months is None
+        assert "months" not in second.criteria_label()
+
+    def test_second_search_age_default_kept_when_unset(self):
+        second = load_searches(
+            {"EMAIL": "me@example.com", "SECOND_EMAIL": "p@example.com"}
+        )[1]
+        assert second.max_age_months == 12
+
     def test_max_age_override(self):
         search = load_searches({"EMAIL": "me@example.com", "MAX_AGE_MONTHS": "6"})[0]
         assert search.max_age_months == 6

@@ -65,7 +65,7 @@ cp .env.example .env   # edit with your email, SMTP2Go key + Google Maps API key
 | `GOOGLE_MAPS_API_KEY` | Google Maps Distance Matrix API key |
 | `MAX_DISTANCE_MILES` | Max driving distance from Worcester (default: 120) |
 | `GENDER` | Gender for the primary search (`Female` by default; `any` for all) |
-| `MAX_AGE_MONTHS` | Age ceiling for the primary search, exclusive (default: 18) |
+| `MAX_AGE_MONTHS` | Age ceiling for the primary search, exclusive (default: 18; `any` = no limit) |
 | `MAX_SIZE` | Largest acceptable dog size (`small`, `medium`, `large`, `giant`, `any`; default: `medium`) — classified from the listed breed |
 | `SECOND_EMAIL` | Optional second recipient — enables a second search |
 | `SECOND_ORIGIN` | Address the second search measures from (default: `BB11 4RL, UK`) |
@@ -73,7 +73,7 @@ cp .env.example .env   # edit with your email, SMTP2Go key + Google Maps API key
 | `SECOND_BREED` | Comma-separated breed keywords, e.g. `labrador` (any gender by default) |
 | `SECOND_GENDER` | Gender for the second search (`any`, `Male`, `Female`) |
 | `SECOND_MIN_AGE_MONTHS` | Minimum age in months for the second search (default: none) |
-| `SECOND_MAX_AGE_MONTHS` | Max age in months for the second search (default: 12) |
+| `SECOND_MAX_AGE_MONTHS` | Max age in months for the second search (default: 12; `any` = no age limit) |
 | `SECOND_MAX_DISTANCE_MILES` | Optional distance limit (miles) instead of drive time |
 | `SECOND_CACHE_DIR` | Cache subdirectory for the second search (default: `second`) |
 | `SECOND_MAX_SIZE` | Optional size ceiling for the second search (default: no size filter) |

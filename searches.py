@@ -208,6 +208,13 @@ def _int(value: str | None, default: int | None = None) -> int | None:
         return default
 
 
+def _max_age(value: str | None, default: int | None = None) -> int | None:
+    """Parse an age ceiling in months; ``any`` disables the filter."""
+    if (value or "").strip().lower() in ("any", "all"):
+        return None
+    return _int(value, default)
+
+
 def _gender(value: str | None) -> str | None:
     text = (value or "").strip()
     if not text or text.lower() == "any":
@@ -254,7 +261,7 @@ def load_searches(env: dict[str, str]) -> list[Search]:
                 origin=WORCESTER_ORIGIN,
                 origin_label=DEFAULT_ORIGIN_LABEL,
                 gender=_gender(env.get("GENDER", "Female")),
-                max_age_months=_int(env.get("MAX_AGE_MONTHS"), 18),
+                max_age_months=_max_age(env.get("MAX_AGE_MONTHS"), 18),
                 max_age_exclusive=True,
                 max_size=_size(env.get("MAX_SIZE"), "medium"),
                 max_distance_miles=(
@@ -281,7 +288,7 @@ def load_searches(env: dict[str, str]) -> list[Search]:
                 origin_label=label,
                 gender=_gender(env.get("SECOND_GENDER")),
                 min_age_months=_int(env.get("SECOND_MIN_AGE_MONTHS")),
-                max_age_months=_int(
+                max_age_months=_max_age(
                     env.get("SECOND_MAX_AGE_MONTHS"),
                     DEFAULT_SECOND_MAX_AGE_MONTHS,
                 ),
