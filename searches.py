@@ -5,7 +5,10 @@ The primary search is configured with the legacy `EMAIL` / `MAX_DISTANCE_MILES`
 strictly under `MAX_AGE_MONTHS` (18 by default), at most `MAX_SIZE` (medium by
 default). An optional second search is configured with `SECOND_*` variables, gets its own
 cache directory (so "new" means new *to that recipient*) and its own origin for
-distance / drive-time filtering.
+distance / drive-time filtering. An optional third search (`THIRD_*`) is cloned
+from the primary profile — same recipient, gender, age, size and origin — with
+the distance ceiling doubled by default, and its own breed focus
+(e.g. lurcher / whippet / collie) and cache directory.
 
 Usage:
     from searches import load_searches
@@ -30,6 +33,7 @@ DEFAULT_SECOND_ORIGIN = "BB11 4RL, UK"
 DEFAULT_SECOND_SUBJECT = "Labrador puppies near BB11 4RL"
 DEFAULT_SECOND_MAX_DRIVE_MINUTES = 120.0
 DEFAULT_SECOND_MAX_AGE_MONTHS = 12
+DEFAULT_THIRD_SUBJECT = "New medium lurchers, whippets and collies"
 
 
 @dataclass(frozen=True)
@@ -273,6 +277,8 @@ def load_searches(env: dict[str, str]) -> list[Search]:
             )
         )
 
+    primary = searches[0] if searches else None
+
     second_email = env.get("SECOND_EMAIL", "").strip()
     if second_email:
         origin = env.get("SECOND_ORIGIN", "").strip() or DEFAULT_SECOND_ORIGIN
@@ -302,6 +308,74 @@ def load_searches(env: dict[str, str]) -> list[Search]:
                 cache_dir=cache_dir,
                 distance_file=f"distances-{cache_dir}.json",
                 duration_file=f"durations-{cache_dir}.json",
+                active_only=False,
+            )
+        )
+
+    third_email = env.get("THIRD_EMAIL", "").strip()
+    if third_email:
+        origin = env.get("THIRD_ORIGIN", "").strip() or (
+            primary.origin if primary else WORCESTER_ORIGIN
+        )
+        label = env.get("THIRD_ORIGIN_LABEL", "").strip() or (
+            primary.origin_label if primary else DEFAULT_ORIGIN_LABEL
+        )
+        cache_dir = env.get("THIRD_CACHE_DIR", "").strip() or "third"
+
+        gender_raw = env.get("THIRD_GENDER")
+        gender = (
+            primary.gender
+            if gender_raw is None or gender_raw.strip() == ""
+            else _gender(gender_raw)
+        )
+
+        age_raw = env.get("THIRD_MAX_AGE_MONTHS")
+        if age_raw is None or age_raw.strip() == "":
+            max_age_months = primary.max_age_months if primary else 18
+            max_age_exclusive = primary.max_age_exclusive if primary else True
+        else:
+            max_age_months = _max_age(age_raw, 18)
+            max_age_exclusive = True
+
+        max_size = _size(
+            env.get("THIRD_MAX_SIZE"), primary.max_size if primary else "medium"
+        )
+
+        distance_raw = env.get("THIRD_MAX_DISTANCE_MILES")
+        if distance_raw is None or distance_raw.strip() == "":
+            # Clone + extend: double the primary profile's distance ceiling.
+            max_distance = (
+                primary.max_distance_miles * 2
+                if primary and primary.max_distance_miles is not None
+                else None
+            )
+        else:
+            max_distance = _float(distance_raw)
+
+        distance_file = (
+            "distances.json"
+            if primary is not None and origin == primary.origin
+            else f"distances-{cache_dir}.json"
+        )
+
+        searches.append(
+            Search(
+                name="third",
+                recipient=third_email,
+                subject=env.get("THIRD_SUBJECT", "").strip()
+                or DEFAULT_THIRD_SUBJECT,
+                origin=origin,
+                origin_label=label,
+                gender=gender,
+                max_age_months=max_age_months,
+                max_age_exclusive=max_age_exclusive,
+                breed_keywords=_keywords(env.get("THIRD_BREED", "")),
+                max_size=max_size,
+                max_distance_miles=max_distance,
+                cache_dir=cache_dir,
+                # Same origin as the primary search, so share its cached
+                # driving distances instead of re-querying Google.
+                distance_file=distance_file,
                 active_only=False,
             )
         )

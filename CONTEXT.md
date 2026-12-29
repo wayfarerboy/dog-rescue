@@ -31,6 +31,16 @@ See `docs/adr/` for architectural decisions (e.g. **ADR-0001** ignored-dog track
   wins (ties go to the smaller class), e.g. "miniature dachshund" beats
   "dachshund", "staffordshire bull terrier" beats "terrier". Blank/unknown/
   mixed breeds are unclassified and therefore kept, like unparseable ages.
+  Lurchers and whippets are medium; "collie cross"/"collie x" classify as
+  medium while plain/rough "collie" stays large, so the collie keyword search
+  still keeps medium collie types. The third search matches the breed keywords
+  as substrings, so crosses ("Lurcher Cross", "Whippet x", "Collie Crossbreed")
+  match too.
+- **Third profile** — `THIRD_*` clones the primary search (recipient, gender,
+  age, size, origin) with the distance doubled by default, its own breed focus
+  and cache (`data/third/`), and `active_only=False` so centres beyond the
+  primary too-far list are still considered. It shares the primary distance
+  cache because the origin is the same.
 - **Distance bypass is checker-level** — Amicii and Paws2Rescue transport dogs
   from abroad, so their listed location is not the adopter's drive. Their
   `bypass_distance_filter` applies to every search profile; the distance limit

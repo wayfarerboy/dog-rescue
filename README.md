@@ -77,6 +77,16 @@ cp .env.example .env   # edit with your email, SMTP2Go key + Google Maps API key
 | `SECOND_MAX_DISTANCE_MILES` | Optional distance limit (miles) instead of drive time |
 | `SECOND_CACHE_DIR` | Cache subdirectory for the second search (default: `second`) |
 | `SECOND_MAX_SIZE` | Optional size ceiling for the second search (default: no size filter) |
+| `THIRD_EMAIL` | Optional third recipient — a clone of the primary profile with doubled distance by default |
+| `THIRD_SUBJECT` | Email subject line for the third search |
+| `THIRD_BREED` | Comma-separated breed keywords for the third search, e.g. `lurcher,whippet,collie` |
+| `THIRD_ORIGIN` | Address the third search measures from (default: the primary origin) |
+| `THIRD_ORIGIN_LABEL` | Short origin label shown in the third search's criteria (default: the primary label) |
+| `THIRD_GENDER` | Gender for the third search (`any`, `Male`, `Female`; default: the primary gender) |
+| `THIRD_MAX_AGE_MONTHS` | Max age in months for the third search (default: the primary ceiling; `any` = no limit) |
+| `THIRD_MAX_DISTANCE_MILES` | Distance ceiling for the third search (default: twice `MAX_DISTANCE_MILES`) |
+| `THIRD_MAX_SIZE` | Size ceiling for the third search (default: the primary `MAX_SIZE`) |
+| `THIRD_CACHE_DIR` | Cache subdirectory for the third search (default: `third`) |
 | `SMTP2GO_API_KEY` | SMTP2Go API key used to send notifications |
 | `SMTP2GO_SENDER` | Optional sender address (defaults to the primary recipient) |
 
@@ -105,7 +115,13 @@ Site checkers fetch broadly (all genders, and ages wide enough for any profile) 
 gender, age, breed and size criteria are applied per search, not per site.
 If `SECOND_EMAIL` is set, a second search runs over the same fetched data with
 its own origin, criteria, cache (`data/<SECOND_CACHE_DIR>/`) and email — so each
-recipient only sees dogs that are new to them.
+recipient only sees dogs that are new to them. `THIRD_EMAIL` enables a third
+profile cloned from the primary search with doubled distance and its own breed
+focus (see `THIRD_*`).
+
+Useful flags: `--dry-run` prints new dogs without saving or emailing;
+`--no-email` updates caches and HTML without sending mail; `--only NAME` runs
+one profile only (e.g. `--only third`).
 
 ### Terminal listing
 
@@ -122,6 +138,7 @@ ignored are tagged `[I]`.
 ```bash
 uv run python list_dogs.py --html             # live-fetch → dogs.html
 uv run python list_dogs.py --html --cached    # cache → dogs.html
+uv run python list_dogs.py --html --cached --search third  # cache → dogs-third.html
 ```
 
 Writes a self-contained `dogs.html` with styled cards, grouped by rescue,

@@ -625,6 +625,9 @@ def _env_info() -> None:
     second = env.get('SECOND_EMAIL', '')
     if second:
         print(f"  2nd email:   {second} ({env.get('SECOND_ORIGIN', 'BB11 4RL')})")
+    third = env.get('THIRD_EMAIL', '')
+    if third:
+        print(f"  3rd email:   {third} (breed: {env.get('THIRD_BREED', 'any')})")
     print(f"  API key:     {'✓ set' if env.get('GOOGLE_MAPS_API_KEY') else '✗ not set'}")
     print(f"  Max dist:    {env.get('MAX_DISTANCE_MILES', 'default 120')} mi")
     print(f"  Gender:      {env.get('GENDER', 'default Female')}")

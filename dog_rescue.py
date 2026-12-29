@@ -3,7 +3,7 @@
 search profile's criteria (breed, gender, age, drive time) and email the
 new dogs to that profile's recipient.
 
-Usage:  python3 dog_rescue.py [--dry-run]
+Usage:  python3 dog_rescue.py [--dry-run] [--no-email] [--only PROFILE]
 Cron:   0 6-22 * * * /path/to/dog-rescue/.venv/bin/python /path/to/dog-rescue/dog_rescue.py
 """
 
@@ -102,9 +102,24 @@ def _send_email(
         )
 
 
-def _regenerate_html() -> None:
+def _regenerate_html(search: Search | None = None) -> None:
     """Refresh the permanently-served HTML after new dogs are found."""
     try:
+        if search is not None and search.name != "main":
+            import list_dogs
+            from ignore import IgnoredList
+
+            results = list_dogs.list_cached_for_search(str(DATA_DIR), search)
+            out = SCRIPT_DIR / f"dogs-{search.name}.html"
+            out.write_text(
+                list_dogs.format_html(
+                    results,
+                    ignored=IgnoredList(str(DATA_DIR)),
+                    summary_base=search.criteria_label(),
+                )
+            )
+            print(f"Regenerated {out.name}.")
+            return
         subprocess.run(
             [sys.executable, str(SCRIPT_DIR / "list_dogs.py"), "--html", "--cached"],
             cwd=SCRIPT_DIR,
@@ -155,8 +170,8 @@ def _run_lock():
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def main(dry_run: bool = False) -> None:
-    if not dry_run:
+def main(dry_run: bool = False, no_email: bool = False, only: str | None = None) -> None:
+    if not dry_run and not no_email:
         dirty = _dirty_source_files()
         if dirty:
             print(
@@ -175,20 +190,30 @@ def main(dry_run: bool = False) -> None:
                 file=sys.stderr,
             )
             return
-        _run(dry_run)
+        _run(dry_run, no_email=no_email, only=only)
 
 
-def _run(dry_run: bool = False) -> None:
+def _run(
+    dry_run: bool = False, no_email: bool = False, only: str | None = None
+) -> None:
     env = load_env()
-    searches = load_searches(env)
+    all_searches = load_searches(env)
 
-    if not searches:
+    if not all_searches:
         print("Error: EMAIL not set in .env", file=sys.stderr)
         sys.exit(1)
 
+    if only:
+        searches = [s for s in all_searches if s.name == only]
+        if not searches:
+            print(f"Error: unknown search profile {only!r}", file=sys.stderr)
+            sys.exit(1)
+    else:
+        searches = all_searches
+
     api_key = env.get("GOOGLE_MAPS_API_KEY", "")
     smtp_key = env.get("SMTP2GO_API_KEY", "")
-    sender = env.get("SMTP2GO_SENDER", "").strip() or searches[0].recipient
+    sender = env.get("SMTP2GO_SENDER", "").strip() or all_searches[0].recipient
 
     # One distance cache per origin (miles +, for drive-time searches, minutes).
     lookups: dict[str, DistanceLookup] = {
@@ -199,14 +224,16 @@ def _run(dry_run: bool = False) -> None:
             distance_file=search.distance_file,
             duration_file=search.duration_file,
         )
-        for search in searches
+        for search in all_searches
     }
 
     # Import site checkers from shared registry
     from sites.registry import get_checkers
 
     too_far = TooFarList(str(DATA_DIR))
-    primary = searches[0]
+    primary = next(
+        (s for s in all_searches if s.name == "main"), all_searches[0]
+    )
 
     for search in searches:
         needs_lookup = (
@@ -268,6 +295,7 @@ def _run(dry_run: bool = False) -> None:
             smtp_key,
             sender,
             dry_run,
+            no_email=no_email,
         )
 
 
@@ -281,6 +309,7 @@ def _run_search(
     smtp_key: str,
     sender: str,
     dry_run: bool,
+    no_email: bool = False,
 ) -> None:
     """Filter the shared scrape for one search and email its new dogs."""
     prefix = "" if len(searches) == 1 else f"[{search.name}] "
@@ -382,6 +411,8 @@ def _run_search(
             f"{total_matched} matched criteria — none new.",
             file=sys.stderr,
         )
+        if no_email:
+            _regenerate_html(search)
         return
 
     print(
@@ -404,10 +435,6 @@ def _run_search(
         content="\n".join(html_parts),
     )
 
-    if not smtp_key:
-        print("Error: SMTP2GO_API_KEY not set in .env", file=sys.stderr)
-        sys.exit(1)
-
     if dry_run:
         print("\n── DRY RUN ──")
         print(f"To: {search.recipient}")
@@ -416,6 +443,15 @@ def _run_search(
         print(f"\n{text_body}")
         print(f"\nTotal dogs: {sum(len(dogs) for _, dogs in html_sites)}")
         return
+
+    if no_email:
+        print(f"\n[{search.name}] cache updated; email skipped (--no-email).")
+        _regenerate_html(search)
+        return
+
+    if not smtp_key:
+        print("Error: SMTP2GO_API_KEY not set in .env", file=sys.stderr)
+        sys.exit(1)
 
     try:
         _send_email(
@@ -437,10 +473,19 @@ def _run_search(
         print(f"Error sending email: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    # Only the primary user's served page needs refreshing.
-    if search is searches[0]:
-        _regenerate_html()
+    _regenerate_html(search)
 
 
 if __name__ == "__main__":
-    main(dry_run="--dry-run" in sys.argv)
+    only = None
+    if "--only" in sys.argv:
+        idx = sys.argv.index("--only")
+        if idx + 1 >= len(sys.argv):
+            print("Error: --only requires a search profile name", file=sys.stderr)
+            sys.exit(1)
+        only = sys.argv[idx + 1]
+    main(
+        dry_run="--dry-run" in sys.argv,
+        no_email="--no-email" in sys.argv,
+        only=only,
+    )

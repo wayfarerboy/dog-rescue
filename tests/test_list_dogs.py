@@ -194,6 +194,81 @@ class TestListCached:
         assert cache_file.read_text() == original
         assert cache_file.stat().st_mtime == mtime_before
 
+    def test_list_cached_for_search_reads_profile_cache(self, tmp_path: Path):
+        from searches import Search
+
+        data_dir = tmp_path / "data"
+        third_dir = data_dir / "third"
+        third_dir.mkdir(parents=True)
+        (third_dir / "test.txt").write_text(
+            "Available | Bella | 6 Months | Female | Lurcher | Cardiff |  | https://ex.org/b\n"
+        )
+        search = Search(name="third", recipient="a@b", cache_dir="third")
+        mock_checker = type(
+            "Fake", (), {"data_file": "test.txt", "site_name": "Test"}
+        )()
+
+        with patch("sites.registry.get_checkers", return_value=[mock_checker]):
+            results = list_dogs.list_cached_for_search(str(data_dir), search)
+
+        assert results == [("Test", results[0][1])]
+        assert results[0][1][0].name == "Bella"
+
+
+class TestMainSearchFlag:
+    def _run_main(self, tmp_path: Path, monkeypatch, argv, search):
+        from searches import Search
+
+        monkeypatch.setattr(list_dogs, "DATA_DIR", tmp_path)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr("sys.argv", ["list_dogs.py", *argv])
+        monkeypatch.setattr("dog_rescue.load_env", lambda: {})
+        monkeypatch.setattr("searches.load_searches", lambda env: [search])
+        return Search
+
+    def test_search_third_writes_profile_html(self, tmp_path: Path, monkeypatch):
+        from searches import Search
+
+        search = Search(
+            name="third", recipient="a@b", cache_dir="third",
+            breed_keywords=("lurcher",),
+        )
+        self._run_main(tmp_path, monkeypatch, ["--html", "--cached", "--search", "third"], search)
+        third_dogs = [make_dog(name="Lassie", breed="Lurcher", url="https://ex.org/l")]
+        with patch("list_dogs.list_cached_for_search", return_value=[("Test", third_dogs)]):
+            list_dogs.main()
+
+        html = (tmp_path / "dogs-third.html").read_text()
+        assert "Lassie" in html
+        assert "Lurcher" in html
+
+    def test_search_main_uses_main_cache_and_dogs_html(self, tmp_path: Path, monkeypatch):
+        from searches import Search
+
+        search = Search(name="main", recipient="a@b")
+        self._run_main(tmp_path, monkeypatch, ["--html", "--cached", "--search", "main"], search)
+        main_dogs = [make_dog(name="Bella")]
+        with patch("list_dogs.list_cached", return_value=[("Test", main_dogs)]) as cached:
+            list_dogs.main()
+
+        cached.assert_called_once()
+        assert (tmp_path / "dogs.html").exists()
+        assert not (tmp_path / "dogs-main.html").exists()
+
+    def test_search_missing_value_exits(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setattr("sys.argv", ["list_dogs.py", "--cached", "--search"])
+        with patch("builtins.print") as mock_print:
+            try:
+                list_dogs.main()
+            except SystemExit as exc:
+                assert exc.code == 1
+            else:
+                raise AssertionError("expected SystemExit")
+        assert any(
+            "--search requires" in str(call.args[0])
+            for call in mock_print.call_args_list
+        )
+
 
 class TestFormatHtml:
     def test_writes_self_contained_html_document(self):

@@ -78,13 +78,28 @@ def _lan_ip() -> str:
         s.close()
 
 
-def _ensure_html() -> None:
-    """Regenerate dogs.html from cached data so markers reflect current state."""
+def _ensure_html(search_name: str | None = None) -> None:
+    """Regenerate the served HTML from cached data so markers are current."""
     import list_dogs
 
     ignored = IgnoredList(str(DATA_DIR))
-    results = list_dogs.list_cached(str(DATA_DIR))
-    HTML_PATH.write_text(list_dogs.format_html(results, ignored=ignored))
+    if search_name:
+        from dog_rescue import load_env
+        from searches import load_searches
+
+        search = next(
+            (s for s in load_searches(load_env()) if s.name == search_name), None
+        )
+        if search is None:
+            raise SystemExit(f"Unknown search profile: {search_name}")
+        results = list_dogs.list_cached_for_search(str(DATA_DIR), search)
+        html = list_dogs.format_html(
+            results, ignored=ignored, summary_base=search.criteria_label()
+        )
+    else:
+        results = list_dogs.list_cached(str(DATA_DIR))
+        html = list_dogs.format_html(results, ignored=ignored)
+    HTML_PATH.write_text(html)
     total = sum(len(dogs) for _, dogs in results)
     print(f"Regenerated {HTML_PATH.name} ({total} dogs, {len(ignored)} ignored)")
 
@@ -191,13 +206,21 @@ def _open_browser(url: str) -> None:
 
 
 def main() -> None:
+    global HTML_PATH
     host = DEFAULT_HOST
     port = DEFAULT_PORT
     open_browser = True
+    search_name = None
     args = sys.argv[1:]
     if "--no-browser" in args:
         open_browser = False
         args.remove("--no-browser")
+    if "--search" in args:
+        idx = args.index("--search")
+        if idx + 1 >= len(args):
+            raise SystemExit("--search requires a search profile name")
+        search_name = args[idx + 1]
+        del args[idx:idx + 2]
     # Positional port:  python serve.py 9000
     if args and args[0].lstrip("-").isdigit():
         port = int(args[0])
@@ -206,7 +229,12 @@ def main() -> None:
     if "--host" in args:
         host = args[args.index("--host") + 1]
 
-    _ensure_html()
+    if search_name == "main":
+        search_name = None
+    elif search_name:
+        HTML_PATH = SCRIPT_DIR / f"dogs-{search_name}.html"
+
+    _ensure_html(search_name)
 
     server = ThreadingHTTPServer((host, port), Handler)
     actual_port = server.server_address[1]

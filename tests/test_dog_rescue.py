@@ -562,3 +562,68 @@ class TestCronSafety:
 
         assert not get_all.called
         assert "holds the lock" in capsys.readouterr().err
+
+
+class TestNoEmailAndOnly:
+    def _setup(self, tmp_path: Path, monkeypatch, env_text: str):
+        monkeypatch.setattr("dog_rescue.SCRIPT_DIR", tmp_path)
+        monkeypatch.setattr("dog_rescue.DATA_DIR", tmp_path)
+        (tmp_path / ".env").write_text(env_text)
+
+    def test_unknown_only_profile_exits(self, tmp_path: Path, monkeypatch):
+        self._setup(tmp_path, monkeypatch, "EMAIL=test@example.com\n")
+        with pytest.raises(SystemExit) as exc:
+            main(no_email=True, only="nope")
+        assert exc.value.code == 1
+
+    def test_no_email_regenerates_html_even_when_nothing_new(
+        self, tmp_path: Path, monkeypatch
+    ):
+        self._setup(
+            tmp_path, monkeypatch,
+            "EMAIL=test@example.com\nTHIRD_EMAIL=test@example.com\n",
+        )
+
+        stack = contextlib.ExitStack()
+        TestMain()._enter_all_checker_patches(stack, return_value=[])
+        try:
+            main(no_email=True, only="third")
+        finally:
+            stack.close()
+
+        html = (tmp_path / "dogs-third.html").read_text()
+        assert "No dogs found" in html
+
+    def test_only_third_skips_main_cache_and_email(
+        self, tmp_path: Path, monkeypatch
+    ):
+        self._setup(
+            tmp_path, monkeypatch,
+            "EMAIL=test@example.com\nTHIRD_EMAIL=test@example.com\n"
+            "THIRD_BREED=lurcher\nSMTP2GO_API_KEY=api-test\n",
+        )
+        fake_dog = Dog(
+            name="Lassie",
+            age="6 Months",
+            gender="Female",
+            breed="Lurcher",
+            url="https://example.org/lassie",
+            status="Available",
+        )
+
+        stack = contextlib.ExitStack()
+        TestMain()._enter_all_checker_patches(stack, return_value=[])
+        stack.enter_context(
+            patch("sites.all_dogs_matter.AllDogsMatterChecker.get_all",
+                  return_value=[fake_dog])
+        )
+        mock_urlopen = stack.enter_context(patch("urllib.request.urlopen"))
+        try:
+            main(no_email=True, only="third")
+        finally:
+            stack.close()
+
+        assert not mock_urlopen.called
+        assert (tmp_path / "third" / "all-dogs-matter.txt").exists()
+        assert not (tmp_path / "all-dogs-matter.txt").exists()
+        assert (tmp_path / "dogs-third.html").exists()

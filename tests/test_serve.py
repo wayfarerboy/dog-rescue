@@ -25,6 +25,37 @@ def test_ensure_html_writes_file(tmp_path: Path, monkeypatch):
     assert "disc-btn" in html
 
 
+def test_ensure_html_for_third_profile(tmp_path: Path, monkeypatch):
+    from searches import Search
+
+    data_dir = tmp_path / "data"
+    third_dir = data_dir / "third"
+    third_dir.mkdir(parents=True)
+    (third_dir / "cotswolds.txt").write_text(
+        "Available | Bella | 6 Months | Female | Lurcher | Cardiff |  | https://ex.org/b\n"
+    )
+    search = Search(
+        name="third", recipient="a@b", cache_dir="third",
+        breed_keywords=("lurcher",),
+    )
+    monkeypatch.setattr(serve, "DATA_DIR", data_dir)
+    monkeypatch.setattr(serve, "HTML_PATH", tmp_path / "dogs-third.html")
+    monkeypatch.setattr("dog_rescue.load_env", lambda: {})
+    monkeypatch.setattr("searches.load_searches", lambda env: [search])
+    mock_checker = type(
+        "Fake", (), {"data_file": "cotswolds.txt", "site_name": "Cotswolds"}
+    )()
+
+    with __import__("unittest").mock.patch(
+        "sites.registry.get_checkers", return_value=[mock_checker]
+    ):
+        serve._ensure_html("third")
+
+    html = (tmp_path / "dogs-third.html").read_text()
+    assert "Bella" in html
+    assert "Lurcher" in html
+
+
 def test_reload_broadcasts_to_events_when_html_changes(tmp_path: Path, monkeypatch):
     """A page connected to /events is told to reload when dogs.html changes."""
     import http.client

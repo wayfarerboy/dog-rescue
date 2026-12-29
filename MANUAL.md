@@ -84,8 +84,14 @@ with its details and profile URL:
 ### From the HTML page (visual)
 
 Use **List Dogs → Serve HTML in browser**. This starts a tiny local server
-(`serve.py`) and opens the page in your browser. Every card now has a
-**Ignore / Un-ignore** button that saves straight back to
+(`serve.py`) and opens the page in your browser. To serve a specific search
+profile's results instead (e.g. the third search) on the LAN:
+
+```bash
+.venv/bin/python serve.py --search third --no-browser
+```
+
+Every card now has a **Ignore / Un-ignore** button that saves straight back to
 `data/ignored.txt` — so clicking it in the page **updates the system**
 immediately (badge, strikethrough, and the `N new / M ignored` count all
 refresh in place). Press **Ctrl-C** in the terminal to stop the server.
@@ -138,3 +144,15 @@ Settings live in `.env` (see `.env.example`). `./dogs` reads them
 automatically. Key variables: `EMAIL`, `SUBJECT`, `GOOGLE_MAPS_API_KEY`,
 `MAX_DISTANCE_MILES`, `GENDER` (default `Female`), `MAX_AGE_MONTHS` (default 18, exclusive) and `MAX_SIZE`
 (largest dog size — `medium` by default).
+
+Optional extra searches: `SECOND_*` runs from its own origin with breed /
+drive-time limits. `THIRD_*` clones the primary search (same recipient,
+gender, age, size, origin) with the distance doubled by default and its own
+breed focus (e.g. `THIRD_BREED=lurcher,whippet,collie`); it has its own
+cache in `data/third/` and shares the primary distance cache (unless
+`THIRD_ORIGIN` is overridden, in which case it gets its own
+`distances-third.json`).
+
+`dog_rescue.py` flags: `--dry-run` prints without saving or emailing;
+`--no-email` updates caches and HTML without sending mail (also skips the
+dirty-source guard); `--only NAME` runs just one profile (e.g. `--only third`).

@@ -185,6 +185,7 @@ def _is_showable(d: Dog, ignored: IgnoredList | None) -> bool:
 def format_html(
     results: list[tuple[str, list[Dog]]],
     ignored: IgnoredList | None = None,
+    summary_base: str | None = None,
 ) -> str:
     """Format dogs as a self-contained HTML document with card layout.
 
@@ -292,7 +293,8 @@ def format_html(
         )
     new_count = total - ignored_count
     summary_base = (
-        f"Female · under 1 year · breed-filtered · {len(results)} rescues"
+        f"{summary_base or 'Female · under 1 year · breed-filtered'} · "
+        f"{len(results)} rescues"
     )
     summary = f"{summary_base} · {new_count} new / {ignored_count} ignored"
 
@@ -380,6 +382,12 @@ def _join_broken_lines(lines: list[str]) -> list[str]:
     return result
 
 
+def _read_cache_file(path: Path) -> list[Dog]:
+    raw_lines = path.read_text().strip().splitlines()
+    lines = _join_broken_lines(raw_lines)
+    return [dog_from_line(line) for line in lines if line.strip()]
+
+
 def list_cached(data_dir: str) -> list[tuple[str, list[Dog]]]:
     """Read dogs from cache files. Does not modify any files."""
     results: list[tuple[str, list[Dog]]] = []
@@ -387,16 +395,25 @@ def list_cached(data_dir: str) -> list[tuple[str, list[Dog]]]:
         data_path = Path(data_dir) / checker.data_file
         if not data_path.exists():
             continue
-        raw_lines = data_path.read_text().strip().splitlines()
-        lines = _join_broken_lines(raw_lines)
-        dogs = [
-            dog_from_line(line)
-            for line in lines
-            if line.strip()
-        ]
+        dogs = _read_cache_file(data_path)
         if dogs:
             dogs = filter_dogs_by_gender(dogs, keep="Female")
             dogs = filter_dogs_by_age(dogs, max_months=11)
+        if dogs:
+            results.append((checker.site_name, dogs))
+    return results
+
+
+def list_cached_for_search(data_dir: str, search) -> list[tuple[str, list[Dog]]]:
+    """Read the matched-dog cache of one search profile (e.g. ``third``)."""
+    from sites.registry import get_checkers
+
+    results: list[tuple[str, list[Dog]]] = []
+    for checker in get_checkers(data_dir):
+        path = search.cache_path(data_dir, checker.data_file)
+        if not path.exists():
+            continue
+        dogs = _read_cache_file(path)
         if dogs:
             results.append((checker.site_name, dogs))
     return results
@@ -424,6 +441,13 @@ def main() -> None:
     cached = "--cached" in args
     html = "--html" in args
     hide_ignored = "--hide-ignored" in args
+    search_name = None
+    if "--search" in args:
+        idx = args.index("--search")
+        if idx + 1 >= len(args):
+            print("--search requires a search profile name", file=sys.stderr)
+            sys.exit(1)
+        search_name = args[idx + 1]
 
     ignored = IgnoredList(str(DATA_DIR))
 
@@ -441,7 +465,31 @@ def main() -> None:
             print(f"Removed from ignored: {args[idx + 1]}")
         return
 
-    results = list_cached(str(DATA_DIR)) if cached else list_live(str(DATA_DIR))
+    search = None
+    summary_base = None
+    if search_name:
+        from dog_rescue import load_env
+        from searches import load_searches
+
+        search = next(
+            (s for s in load_searches(load_env()) if s.name == search_name), None
+        )
+        if search is None:
+            print(f"Unknown search profile: {search_name}", file=sys.stderr)
+            sys.exit(1)
+        if not cached:
+            print("--search requires --cached", file=sys.stderr)
+            sys.exit(1)
+        if search.name == "main":
+            search = None
+            results = list_cached(str(DATA_DIR))
+        else:
+            summary_base = search.criteria_label()
+            results = list_cached_for_search(str(DATA_DIR), search)
+    else:
+        results = (
+            list_cached(str(DATA_DIR)) if cached else list_live(str(DATA_DIR))
+        )
 
     if hide_ignored:
         results = [
@@ -451,10 +499,15 @@ def main() -> None:
         results = [(s, ds) for s, ds in results if ds]
 
     if html:
-        output = format_html(results, ignored=ignored)
-        Path("dogs.html").write_text(output)
+        output = format_html(results, ignored=ignored, summary_base=summary_base)
+        filename = (
+            f"dogs-{search.name}.html"
+            if search is not None and search.name != "main"
+            else "dogs.html"
+        )
+        Path(filename).write_text(output)
         total = sum(len(dogs) for _, dogs in results)
-        print(f"Wrote {total} dogs to dogs.html")
+        print(f"Wrote {total} dogs to {filename}")
     else:
         print(format_table(results, ignored=ignored))
 

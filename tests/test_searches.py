@@ -58,6 +58,12 @@ class TestBreedSize:
     def test_case_insensitive(self):
         assert breed_size("labrador RETRIEVER") == "large"
 
+    def test_sighthounds_and_collie_crosses_are_medium(self):
+        assert breed_size("Lurcher") == "medium"
+        assert breed_size("Whippet Cross") == "medium"
+        assert breed_size("Collie Cross") == "medium"
+        assert breed_size("Rough Collie") == "large"
+
 
 class TestLoadSearches:
     def test_primary_only(self):
@@ -127,6 +133,68 @@ class TestLoadSearches:
     def test_second_search_requires_email(self):
         searches = load_searches({"EMAIL": "me@example.com", "SECOND_BREED": "lab"})
         assert len(searches) == 1
+
+    def test_third_search_clones_primary_and_doubles_distance(self):
+        searches = load_searches(
+            {
+                "EMAIL": "me@example.com",
+                "MAX_DISTANCE_MILES": "150",
+                "THIRD_EMAIL": "me@example.com",
+                "THIRD_BREED": "lurcher, whippet, collie",
+            }
+        )
+        assert [s.name for s in searches] == ["main", "third"]
+        main, third = searches
+        assert third.recipient == "me@example.com"
+        assert third.gender == main.gender == "Female"
+        assert third.max_age_months == main.max_age_months == 18
+        assert third.max_age_exclusive is True
+        assert third.max_size == main.max_size == "medium"
+        assert third.origin == main.origin
+        assert third.max_distance_miles == 300.0
+        assert third.breed_keywords == ("lurcher", "whippet", "collie")
+        assert third.cache_dir == "third"
+        assert third.active_only is False
+        assert third.distance_file == "distances.json"
+        assert third.max_drive_minutes is None
+
+    def test_third_search_overrides(self):
+        third = load_searches(
+            {
+                "EMAIL": "me@example.com",
+                "THIRD_EMAIL": "other@example.com",
+                "THIRD_GENDER": "any",
+                "THIRD_MAX_AGE_MONTHS": "any",
+                "THIRD_MAX_SIZE": "any",
+                "THIRD_MAX_DISTANCE_MILES": "250",
+            }
+        )[1]
+        assert third.recipient == "other@example.com"
+        assert third.gender is None
+        assert third.max_age_months is None
+        assert third.max_size is None
+        assert third.max_distance_miles == 250.0
+
+    def test_third_search_blank_gender_clones_primary(self):
+        third = load_searches(
+            {"EMAIL": "me@example.com", "THIRD_EMAIL": "me@example.com",
+             "THIRD_GENDER": ""}
+        )[1]
+        assert third.gender == "Female"
+
+    def test_third_search_origin_override_gets_own_distance_cache(self):
+        third = load_searches(
+            {"EMAIL": "me@example.com", "THIRD_EMAIL": "me@example.com",
+             "THIRD_ORIGIN": "M1 1AE, UK"}
+        )[1]
+        assert third.origin == "M1 1AE, UK"
+        assert third.distance_file == "distances-third.json"
+
+    def test_third_search_requires_email(self):
+        searches = load_searches(
+            {"EMAIL": "me@example.com", "THIRD_BREED": "lurcher"}
+        )
+        assert [s.name for s in searches] == ["main"]
 
     def test_missing_max_distance_means_no_distance_filter(self):
         search = load_searches({"EMAIL": "me@example.com"})[0]
@@ -265,6 +333,24 @@ class TestSelect:
         dogs = [_dog(name="Pug", breed="Pug"), _dog(name="Beagle", breed="Beagle")]
         result, _ = search.select(dogs)
         assert [d.name for d in result] == ["Pug"]
+
+    def test_breed_keywords_match_crosses(self):
+        search = Search(
+            name="third",
+            recipient="a@b",
+            breed_keywords=("lurcher", "whippet", "collie"),
+            max_size="medium",
+        )
+        dogs = [
+            _dog(name="L", breed="Lurcher Cross"),
+            _dog(name="W", breed="Whippet x Terrier"),
+            _dog(name="C", breed="Collie Crossbreed"),
+            _dog(name="B", breed="Border Collie"),
+            _dog(name="Lab", breed="Labrador"),
+        ]
+        result, parts = search.select(dogs)
+        assert [d.name for d in result] == ["L", "W", "C", "B"]
+        assert parts == ["—1 breed"]
 
     def test_no_size_ceiling_keeps_everything(self):
         search = Search(name="second", recipient="a@b")
